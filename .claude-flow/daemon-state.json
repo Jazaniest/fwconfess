@@ -1,76 +1,76 @@
 {
   "running": true,
-  "startedAt": "2026-07-22T06:12:05.084Z",
+  "startedAt": "2026-07-23T07:13:18.552Z",
   "workers": {
     "map": {
-      "runCount": 13,
-      "successCount": 13,
+      "runCount": 21,
+      "successCount": 21,
       "failureCount": 0,
-      "averageDurationMs": 7.538461538461538,
-      "isRunning": false,
-      "nextRun": "2026-07-22T11:58:22.560Z",
-      "lastStartedAt": "2026-07-22T11:43:22.553Z",
-      "lastRun": "2026-07-22T11:43:22.557Z"
+      "averageDurationMs": 7.476190476190476,
+      "lastRun": "2026-07-23T08:28:18.668Z",
+      "lastStartedAt": "2026-07-23T08:28:18.661Z",
+      "nextRun": "2026-07-23T08:28:18.658Z",
+      "isRunning": false
     },
     "audit": {
-      "runCount": 18,
-      "successCount": 18,
+      "runCount": 30,
+      "successCount": 30,
       "failureCount": 0,
-      "averageDurationMs": 7.444444444444445,
-      "isRunning": false,
-      "nextRun": "2026-07-22T11:53:22.464Z",
-      "lastStartedAt": "2026-07-22T11:43:22.459Z",
-      "lastRun": "2026-07-22T11:43:22.462Z"
+      "averageDurationMs": 7.4,
+      "lastRun": "2026-07-23T08:25:19.153Z",
+      "lastStartedAt": "2026-07-23T08:25:19.143Z",
+      "nextRun": "2026-07-23T08:35:19.160Z",
+      "isRunning": false
     },
     "optimize": {
-      "runCount": 13,
-      "successCount": 13,
+      "runCount": 20,
+      "successCount": 20,
       "failureCount": 0,
-      "averageDurationMs": 6.538461538461538,
-      "isRunning": false,
-      "nextRun": "2026-07-22T11:58:22.591Z",
-      "lastStartedAt": "2026-07-22T11:43:22.585Z",
-      "lastRun": "2026-07-22T11:43:22.588Z"
+      "averageDurationMs": 6.35,
+      "lastRun": "2026-07-23T08:17:18.690Z",
+      "lastStartedAt": "2026-07-23T08:17:18.682Z",
+      "nextRun": "2026-07-23T08:32:18.694Z",
+      "isRunning": false
     },
     "consolidate": {
-      "runCount": 7,
-      "successCount": 7,
+      "runCount": 11,
+      "successCount": 11,
       "failureCount": 0,
-      "averageDurationMs": 30.428571428571427,
-      "isRunning": false,
-      "nextRun": "2026-07-22T11:43:22.684Z",
-      "lastStartedAt": "2026-07-22T11:43:22.697Z",
-      "lastRun": "2026-07-22T11:43:22.705Z"
+      "averageDurationMs": 23.545454545454547,
+      "lastRun": "2026-07-23T08:19:18.678Z",
+      "lastStartedAt": "2026-07-23T08:19:18.670Z",
+      "nextRun": "2026-07-23T08:49:18.683Z",
+      "isRunning": false
     },
     "testgaps": {
-      "runCount": 9,
-      "successCount": 9,
+      "runCount": 15,
+      "successCount": 15,
       "failureCount": 0,
-      "averageDurationMs": 23.555555555555557,
-      "isRunning": false,
-      "nextRun": "2026-07-22T11:53:22.503Z",
-      "lastStartedAt": "2026-07-22T11:33:22.495Z",
-      "lastRun": "2026-07-22T11:33:22.500Z"
+      "averageDurationMs": 17.066666666666666,
+      "lastRun": "2026-07-23T08:21:18.638Z",
+      "lastStartedAt": "2026-07-23T08:21:18.629Z",
+      "nextRun": "2026-07-23T08:41:18.643Z",
+      "isRunning": false
     },
     "backup": {
-      "runCount": 1,
-      "successCount": 1,
+      "runCount": 2,
+      "successCount": 2,
       "failureCount": 0,
-      "averageDurationMs": 5,
-      "isRunning": false,
-      "nextRun": "2026-07-23T06:22:05.107Z",
-      "lastStartedAt": "2026-07-22T06:22:05.099Z",
-      "lastRun": "2026-07-22T06:22:05.104Z"
+      "averageDurationMs": 6.5,
+      "lastRun": "2026-07-23T07:23:18.577Z",
+      "lastStartedAt": "2026-07-23T07:23:18.569Z",
+      "nextRun": "2026-07-24T07:23:18.614Z",
+      "isRunning": false
     },
     "harness": {
-      "runCount": 1,
-      "successCount": 1,
+      "runCount": 3,
+      "successCount": 3,
       "failureCount": 0,
-      "averageDurationMs": 373,
-      "isRunning": false,
-      "nextRun": "2026-07-22T12:24:05.470Z",
-      "lastStartedAt": "2026-07-22T06:24:05.092Z",
-      "lastRun": "2026-07-22T06:24:05.465Z"
+      "averageDurationMs": 280.6666666666667,
+      "lastRun": "2026-07-23T07:25:19.025Z",
+      "lastStartedAt": "2026-07-23T07:25:18.564Z",
+      "nextRun": "2026-07-23T13:25:19.029Z",
+      "isRunning": false
     },
     "predict": {
       "runCount": 0,
@@ -175,5 +175,5 @@
       }
     ]
   },
-  "savedAt": "2026-07-22T11:43:22.706Z"
+  "savedAt": "2026-07-23T08:28:18.669Z"
 }

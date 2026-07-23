@@ -58,3 +58,13 @@ export async function updateRank(rankId, rankData) {
 export async function deleteRank(rankId) {
   await db.query('DELETE FROM `ranks` WHERE `id` = ?', [rankId]);
 }
+
+/**
+ * Mendapatkan rank berdasarkan namanya.
+ * @param {string} name - Nama rank.
+ * @returns {Promise<object|null>}
+ */
+export async function getRankByName(name) {
+  const [rows] = await db.query('SELECT * FROM `ranks` WHERE `name` = ?', [name]);
+  return rows[0] || null;
+}

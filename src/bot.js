@@ -125,13 +125,6 @@ export async function startBot() {
     }
   });
 
-  // Jalankan polling
-  bot.launch().then(() => {
-    console.log('✅ bot.launch() resolved (tidak normal, tapi OK)');
-  }).catch(err => {
-    console.error('❌ bot.launch() error:', err);
-    process.exit(1);
-  });
 
   // Jadwalkan reset mingguan
   schedule.scheduleJob('1 0 * * 1', () => {
@@ -159,8 +152,6 @@ export async function startBot() {
   });
   console.log('🗓️ Job pembersihan sesi & request telah dijadwalkan setiap 5 menit.');
 
-
-  console.log('🤖 Bot menfess sudah berjalan (polling)');
 
   // Graceful shutdown
   process.once('SIGINT', () => bot.stop('SIGINT'));
