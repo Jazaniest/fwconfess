@@ -27,7 +27,7 @@ async function buildLeaderboardText(now = new Date()) {
   let fullText = `🏆 *Papan Peringkat Mingguan*\n\n`;
   fullText += formatLeaderboard('Top Pengirim Menfess', '📝', confessData);
   fullText += '\n';
-  fullText += '\n';
+  fullText += formatLeaderboard('Top Populer (Paling Sering di-Hit)', '🔥', hitData);
   fullText += `\n_Peringkat direset setiap hari Senin._`;
   return fullText;
 }
