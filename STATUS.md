@@ -32,7 +32,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Donasi (/donasi) | src/handlers/donasi/donasi.js:55,60,65 | API/DB (Trakteer) | P3 | unverified | Terdaftar DUA kali: src/bot.js:53 dan server.js:111, handler dobel; `totalAmount`/`totalCount` tidak dipakai |
 | Cari tag (/caritagar, /tag) | src/commands/search.js:15 | DB | P3 | unverified | |
 | /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
-| Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js; src/handlers/admin/*.js | DB, config | P2 | partial | Alur input teks (rate limit, rank, harga, promote, referral, iklan, cari user, ban/unban) dipulihkan & dites (29 test, tests/features/admin-panel.test.js). Laporan (reports) kini dites (admin-reports.test.js). BELUM dites: broadcast, isi statistik, CRUD definisi rank, detail user. Lihat "Verifikasi panel admin" |
+| Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js; src/handlers/admin/*.js | DB, config | P2 | partial | Alur input teks (rate limit, rank, harga, promote, referral, iklan, cari user, ban/unban) dipulihkan & dites (29 test, tests/features/admin-panel.test.js). Laporan (reports) dan broadcast kini dites (admin-reports.test.js, admin-broadcast.test.js). BELUM dites: isi statistik, CRUD definisi rank, detail user. Lihat "Verifikasi panel admin" |
 | Admin: toggle referral | src/commands/admin.js:162 | config | P3 | verified | Tombol `admin_ref_toggle_feature` & `admin_ad_toggle_feature` kini berfungsi (import `configService`). Tercakup di start.test.js |
 | Referral rewards | src/services/referral.service.js | DB | P2 | verified (sebagian) | Reward cair saat pembelian rank pertama, via webhook Rupiah ATAU koin (`triggerReferralReward` kini di referral.service.js), bukan saat daftar. Service 5/5 test; trigger dites di rank.test.js & payment.test.js. Belum: reward multi-level/co-founder lewat trigger. Tabel `referral_rewards`, `referral_payouts` & kolom `users.referrer_id`, `is_cofounder` perlu ada di produksi |
 | Panel admin web (login, user, confession, report, chat, donasi, statistik, settings, suspend/activate) | src/routes/admin.js:54-208 | DB, EJS, bcrypt, session | P3 | unverified | halaman user/statistik ikut terdampak kolom `users.confession_count` dan tabel `dagetan` (kolom `status` ada, aman). `ejs` dilaporkan knip tidak terpakai langsung (dipakai via view engine) |
@@ -399,3 +399,21 @@ Catatan / terbuka:
 2. Pesan salinan di grup diskusi (forward otomatis channel) tidak ikut terhapus (id-nya tidak disimpan).
 3. Penulis menfess yang dihapus tidak diberi tahu; tidak ada tombol "peringatkan/ban penulis" dari layar laporan.
 4. Halaman web `/admin/reports` hanya menampilkan (tanpa tindakan); `target_message_id` pada halaman menampilkan id menfess.
+
+## Verifikasi panel admin: broadcast
+Test: `tests/features/admin-broadcast.test.js` (33 test; panel admin lewat `startCommand`, MySQL test, Telegram di-stub). Suite penuh: 25 file / 744 test lulus; lint 0 error.
+Bug yang diperbaiki:
+- **Fitur praktis mati:** di `commands/admin.js` hanya `admin_broadcast` (menu) yang didaftarkan. Tombol Broadcast Baru, Preview Audience, Tulis Pesan Langsung, pilihan target, Kirim, dan Batal tidak punya handler sama sekali (tombol diam). Semua kini terdaftar (admin-only, callback dijawab sekali).
+- **Klik ganda "Kirim"** mengirim dua kali (draf dibaca dua kali sebelum dihapus). Kini draf diambil dulu; hanya satu broadcast boleh berjalan sekaligus.
+- **Pengiriman sinkron di handler update:** handler Telegraf dibatasi 90 detik dan bot tidak merespons update lain selama pengiriman. Kini berjalan di latar belakang; hasil dilaporkan lewat edit pesan (fallback pesan baru).
+- **Tanpa jeda / tanpa penanganan 429:** dikirim beruntun tanpa jeda (batas Telegram ~30 pesan/detik) sehingga user terlewat ("gagal"). Kini jeda 40 ms (`BROADCAST_DELAY_MS`) dan 429 ditunggu sesuai `retry_after` (maks 3 kali ulang).
+- **Markdown rusak dari admin** (mis. `_` tak berpasangan) membuat pesan konfirmasi dan SEMUA pengiriman gagal. Kini pratinjau dikirim ke admin dengan peringatan, dan tiap penerima dicoba Markdown lalu teks biasa. Konfirmasi memuat jumlah penerima + pratinjau persis; batas 4096 karakter.
+- **Target tersirat "semua user":** teks yang diketik sebelum memilih target (alur "Tulis Pesan Langsung") diam-diam dikirim ke semua user. Kini diminta memilih target.
+- **Draf menggantung:** teks admin berikutnya (termasuk di grup, atau saat memakai bot seperti user biasa) ditelan sebagai draf. Kini draf kedaluwarsa 10 menit dan hanya berlaku di chat pribadi.
+- **Efek samping pada data:** user yang memblokir bot (403) dulu diubah `is_active = 0` ("otomatis di-suspend") -> terhitung sebagai "banned", keluar dari target "aktif" dan dari undian daget, dan tidak pernah dipulihkan saat mereka kembali. **KEPUTUSAN SAYA (belum dikonfirmasi):** tidak lagi mengubah data user; pemblokir dihitung terpisah ("Memblokir bot") di laporan. Mudah dikembalikan bila memang diinginkan.
+- SQL dipindah ke `repositories/broadcast.repo.js` (hitungan audience satu query, penerima, riwayat, log admin). Kegagalan mencatat riwayat/log tidak lagi membatalkan laporan hasil.
+Terbuka:
+1. **Halaman web `/admin/broadcast`** (form + riwayat, view ada) TIDAK punya route di `routes/admin.js` (`/broadcast`, `/broadcast/send`, `/broadcast/history`) -> menu "Broadcast" di panel web 404. Begitu juga `/admin/blacklist` dan `/admin/logs` (view ada, route tidak). Router tidak punya akses ke instance bot; perlu keputusan (implementasi atau hapus dari navigasi).
+2. User yang sudah diblokir (`user_bans`) tetap menerima broadcast "Semua"/"Aktif" selama `is_active` = 1; target "banned" = `is_active = 0` (termasuk yang disuspend manual).
+3. Draf hanya di memori (hilang saat restart); riwayat menyimpan teks dengan awalan `[target]` tanpa jumlah terkirim (jumlah ada di `admin_logs`).
+4. Tidak ada penjadwalan, lampiran/foto, atau tombol di pesan broadcast.

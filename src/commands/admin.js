@@ -42,6 +42,12 @@ import {
 } from '../handlers/admin/admin-settings.js';
 import {
   handleAdminBroadcast,
+  handleAdminBroadcastPreview,
+  handleAdminBroadcastAll,
+  handleAdminBroadcastWrite,
+  handleAdminBroadcastSetTarget,
+  handleAdminBroadcastConfirmYes,
+  handleAdminBroadcastConfirmNo,
   handleAdminBroadcastText,
 } from '../handlers/admin/admin-broadcast.js';
 import {
@@ -113,7 +119,14 @@ export default function adminPanel(bot, targetChannelId) {
   bot.action(/^admin_unban_exec_(\d+)$/, adminMiddleware, (ctx) => handleAdminUnbanExec(ctx, parseInt(ctx.match[1])));
 
   // Broadcast
-  bot.action('admin_broadcast', adminMiddleware, handleAdminBroadcast);
+  // (dulu hanya menu yang terdaftar: semua tombol di bawahnya tidak berfungsi)
+  bot.action('admin_broadcast', adminMiddleware, ack(handleAdminBroadcast));
+  bot.action('admin_broadcast_preview', adminMiddleware, ack(handleAdminBroadcastPreview));
+  bot.action('admin_broadcast_all', adminMiddleware, ack(handleAdminBroadcastAll));
+  bot.action('admin_broadcast_write', adminMiddleware, ack(handleAdminBroadcastWrite));
+  bot.action(/^admin_bc_(?:target|write)_(all|active|banned)$/, adminMiddleware, ack((ctx) => handleAdminBroadcastSetTarget(ctx, ctx.match[1])));
+  bot.action('admin_bc_confirm_yes', adminMiddleware, ack(handleAdminBroadcastConfirmYes));
+  bot.action('admin_bc_confirm_no', adminMiddleware, ack(handleAdminBroadcastConfirmNo));
 
   // Feature Flags & Maintenance
   bot.action('admin_feature_flags', adminMiddleware, handleFeatureFlagsMenu);

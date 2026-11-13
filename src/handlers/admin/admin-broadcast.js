@@ -1,20 +1,104 @@
 /**
- * Admin broadcast handler — full broadcast functionality via Telegram admin panel.
+ * Admin broadcast handler — kirim pesan ke banyak user lewat panel admin Telegram.
+ *
+ * Alur: menu -> pilih target -> ketik pesan -> konfirmasi -> kirim (di latar belakang, dengan jeda
+ * antar pesan agar tidak kena batas Telegram) -> laporan hasil.
  */
-import { db } from '../../services/db.js';
+import * as BroadcastRepo from '../../repositories/broadcast.repo.js';
 
-const pendingBroadcasts = new Map(); // adminId → { target, text, step }
+const TARGET_LABEL = { all: '👥 Semua User', active: '✅ User Aktif', banned: '🚫 User Banned' };
+const MAX_TEXT = 4096; // batas Telegram
+const MIN_TEXT = 5;
+const PENDING_TTL_MS = 10 * 60 * 1000; // draf yang dibiarkan > 10 menit dibuang
+const MAX_RETRIES_429 = 3;
+
+const pendingBroadcasts = new Map(); // adminId → { step, target?, text?, at }
+let running = null; // Promise broadcast yang sedang berjalan (hanya satu pada satu waktu)
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const delayMs = () => {
+  const n = Number(process.env.BROADCAST_DELAY_MS);
+  return Number.isFinite(n) && n >= 0 ? n : 40; // ~25 pesan/detik (batas Telegram ~30/detik)
+};
+
+function setPending(adminId, data) {
+  pendingBroadcasts.set(adminId, { ...data, at: Date.now() });
+}
+
+/** Draf milik admin bila masih berlaku; draf kedaluwarsa dihapus. */
+function getPending(adminId) {
+  const p = pendingBroadcasts.get(adminId);
+  if (!p) return null;
+  if (Date.now() - p.at > PENDING_TTL_MS) {
+    pendingBroadcasts.delete(adminId);
+    return null;
+  }
+  return p;
+}
+
+/** Untuk test / debugging: Promise broadcast yang sedang berjalan (atau null). */
+export function whenBroadcastIdle() {
+  return running ?? Promise.resolve();
+}
+
+const isParseError = (err) =>
+  /can't parse entities|can not parse entities|parse entities/i.test(err?.description || err?.response?.description || err?.message || '');
+const retryAfterOf = (err) => err?.parameters?.retry_after ?? err?.response?.parameters?.retry_after;
+const isRateLimited = (err) => err?.code === 429 || err?.response?.error_code === 429;
+const isBlocked = (err) => err?.code === 403 || err?.response?.error_code === 403;
 
 /**
- * Tampilkan menu broadcast.
+ * Kirim satu pesan: Markdown dulu; jika format Markdown rusak, kirim ulang sebagai teks biasa
+ * (satu typo `_` oleh admin tidak boleh menggagalkan seluruh broadcast).
+ * @returns {Promise<{ok: true, plain: boolean}>} melempar error asli bila gagal.
  */
-export async function handleAdminBroadcast(ctx) {
-  const pending = pendingBroadcasts.get(ctx.from.id);
-  if (!pending) {
-    pendingBroadcasts.set(ctx.from.id, { step: 'menu' });
+export async function sendSmart(telegram, chatId, text, extra = {}) {
+  try {
+    await telegram.sendMessage(chatId, text, { ...extra, parse_mode: 'Markdown' });
+    return { ok: true, plain: false };
+  } catch (err) {
+    if (!isParseError(err)) throw err;
+    await telegram.sendMessage(chatId, text, extra);
+    return { ok: true, plain: true };
   }
+}
 
-  const { Markup } = await import('telegraf');
+/**
+ * Kirim `text` ke semua `userIds`, berurutan dengan jeda. 429 (terlalu cepat) ditunggu sesuai
+ * retry_after lalu dicoba lagi. Tidak mengubah data user (pemblokir bot hanya dihitung).
+ * @returns {Promise<{total:number, sent:number, blocked:number, failed:number, plain:number}>}
+ */
+export async function sendBroadcast(telegram, userIds, text) {
+  const result = { total: userIds.length, sent: 0, blocked: 0, failed: 0, plain: 0 };
+  const gap = delayMs();
+
+  for (let i = 0; i < userIds.length; i++) {
+    const uid = userIds[i];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await sendSmart(telegram, uid, text);
+        result.sent++;
+        if (r.plain) result.plain++;
+        break;
+      } catch (err) {
+        if (isRateLimited(err) && attempt < MAX_RETRIES_429) {
+          await sleep(Math.min(Number(retryAfterOf(err) ?? 1), 60) * 1000);
+          continue;
+        }
+        if (isBlocked(err)) result.blocked++;
+        else result.failed++;
+        break;
+      }
+    }
+    if (gap > 0 && i < userIds.length - 1) await sleep(gap);
+  }
+  return result;
+}
+
+// ─── Menu ───────────────────────────────────────────────────────────────────
+
+export async function handleAdminBroadcast(ctx) {
+  pendingBroadcasts.delete(ctx.from.id);
   await ctx.editMessageText(
     '📢 *Broadcast Message*\n\n' +
     'Pilih jenis broadcast yang ingin dikirim:\n\n' +
@@ -37,14 +121,10 @@ export async function handleAdminBroadcast(ctx) {
   );
 }
 
-/**
- * Preview audience — estimasi jumlah penerima broadcast.
- */
+/** Preview audience — estimasi jumlah penerima broadcast. */
 export async function handleAdminBroadcastPreview(ctx) {
   try {
-    const [[{ totalUsers }]] = await db.query('SELECT COUNT(*) AS totalUsers FROM users');
-    const [[{ activeUsers }]] = await db.query('SELECT COUNT(*) AS activeUsers FROM users WHERE is_active = 1');
-    const [[{ bannedUsers }]] = await db.query('SELECT COUNT(*) AS bannedUsers FROM users WHERE is_active = 0');
+    const { totalUsers, activeUsers, bannedUsers } = await BroadcastRepo.getAudienceCounts();
 
     const text =
       `📊 *Estimasi Audience Broadcast*\n\n` +
@@ -55,7 +135,6 @@ export async function handleAdminBroadcastPreview(ctx) {
       `• "Semua User" → ${totalUsers} penerima\n` +
       `• "User Aktif" → ${activeUsers} penerima`;
 
-    const { Markup } = await import('telegraf');
     await ctx.editMessageText(text, {
       parse_mode: 'Markdown',
       reply_markup: {
@@ -67,16 +146,13 @@ export async function handleAdminBroadcastPreview(ctx) {
     });
   } catch (error) {
     console.error('❌ Error preview audience:', error);
-    await ctx.editMessageText('❌ Gagal memuat estimasi audience.');
+    await ctx.editMessageText('❌ Gagal memuat estimasi audience.').catch(() => {});
   }
 }
 
-/**
- * Mulai alur broadcast: minta target.
- */
+/** Mulai alur broadcast: minta target. */
 export async function handleAdminBroadcastAll(ctx) {
-  const { Markup } = await import('telegraf');
-  pendingBroadcasts.set(ctx.from.id, { step: 'target' });
+  setPending(ctx.from.id, { step: 'target' });
 
   await ctx.editMessageText(
     '📢 *Broadcast — Pilih Target*\n\n' +
@@ -95,53 +171,9 @@ export async function handleAdminBroadcastAll(ctx) {
   );
 }
 
-/**
- * Set target dan minta input teks pesan.
- */
-async function askForMessage(ctx, target) {
-  const { Markup } = await import('telegraf');
-  pendingBroadcasts.set(ctx.from.id, { step: 'message', target });
-
-  const targetLabel = { all: '👥 Semua User', active: '✅ User Aktif', banned: '🚫 User Banned' }[target] || target;
-
-  await ctx.editMessageText(
-    `📢 *Broadcast ke ${targetLabel}*\n\n` +
-    'Kirimkan teks pesan broadcast.\n\n' +
-    '💡 *Support Markdown Telegram:*\n' +
-    '• *bold* • _italic_ • `code`\n\n' +
-    '_Ketik /cancel untuk membatalkan_',
-    {
-      parse_mode: 'Markdown',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '❌ Batal', callback_data: 'admin_broadcast' }]
-        ]
-      }
-    }
-  );
-}
-
-export async function handleAdminBcTargetAll(ctx) {
-  await ctx.answerCbQuery();
-  await askForMessage(ctx, 'all');
-}
-
-export async function handleAdminBcTargetActive(ctx) {
-  await ctx.answerCbQuery();
-  await askForMessage(ctx, 'active');
-}
-
-export async function handleAdminBcTargetBanned(ctx) {
-  await ctx.answerCbQuery();
-  await askForMessage(ctx, 'banned');
-}
-
-/**
- * Alur tulis pesan langsung (dari menu).
- */
+/** Alur "tulis pesan langsung" (dari menu): pilih target dulu. */
 export async function handleAdminBroadcastWrite(ctx) {
-  const { Markup } = await import('telegraf');
-  pendingBroadcasts.set(ctx.from.id, { step: 'write_target' });
+  setPending(ctx.from.id, { step: 'write_target' });
 
   await ctx.editMessageText(
     '📝 *Tulis Pesan Broadcast*\n\n' +
@@ -160,29 +192,40 @@ export async function handleAdminBroadcastWrite(ctx) {
   );
 }
 
-export async function handleAdminBcWriteAll(ctx) {
-  await ctx.answerCbQuery();
-  await askForMessage(ctx, 'all');
+/** Set target dan minta input teks pesan. */
+export async function handleAdminBroadcastSetTarget(ctx, target) {
+  if (!BroadcastRepo.BROADCAST_TARGETS.includes(target)) return;
+  setPending(ctx.from.id, { step: 'message', target });
+
+  await ctx.editMessageText(
+    `📢 *Broadcast ke ${TARGET_LABEL[target]}*\n\n` +
+    'Kirimkan teks pesan broadcast.\n\n' +
+    '💡 *Support Markdown Telegram:*\n' +
+    '• *bold* • _italic_ • `code`\n\n' +
+    '_Ketik /cancel untuk membatalkan_',
+    {
+      parse_mode: 'Markdown',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '❌ Batal', callback_data: 'admin_broadcast' }]
+        ]
+      }
+    }
+  );
 }
 
-export async function handleAdminBcWriteActive(ctx) {
-  await ctx.answerCbQuery();
-  await askForMessage(ctx, 'active');
-}
-
-export async function handleAdminBcWriteBanned(ctx) {
-  await ctx.answerCbQuery();
-  await askForMessage(ctx, 'banned');
-}
+// ─── Input teks ───────────────────────────────────────────────────────────────
 
 /**
  * Proses input teks dari admin (dipanggil dari text handler di admin.js).
  * Return true jika pesan diproses, false jika bukan.
  */
 export async function handleAdminBroadcastText(ctx) {
+  // Hanya chat pribadi: teks admin di grup tidak boleh ditelan sebagai draf broadcast.
+  if (ctx.chat?.type !== 'private') return false;
   const userId = ctx.from.id;
-  const pending = pendingBroadcasts.get(userId);
-  if (!pending || !pending.step || !['message', 'write_target'].includes(pending.step)) return false;
+  const pending = getPending(userId);
+  if (!pending || !['message', 'write_target'].includes(pending.step)) return false;
 
   const text = ctx.message.text.trim();
 
@@ -192,24 +235,41 @@ export async function handleAdminBroadcastText(ctx) {
     return true;
   }
 
-  // If step is write_target, they haven't selected target yet - but they sent text, treat as 'all'
-  const target = pending.target || 'all';
-
-  if (text.length < 5) {
-    await ctx.reply('⚠️ Pesan terlalu pendek. Minimal 5 karakter.\n\n_Ketik /cancel untuk membatalkan_');
+  // Target wajib dipilih lewat tombol (jangan menebak "semua user").
+  if (pending.step === 'write_target' || !pending.target) {
+    await ctx.reply('⚠️ Pilih target penerima dulu lewat tombol pada pesan sebelumnya, atau ketik /cancel.');
     return true;
   }
 
-  // Save to pending with confirmation
-  pendingBroadcasts.set(userId, { step: 'confirm', target, text });
+  if (text.length < MIN_TEXT) {
+    await ctx.reply(`⚠️ Pesan terlalu pendek. Minimal ${MIN_TEXT} karakter.\n\n_Ketik /cancel untuk membatalkan_`, { parse_mode: 'Markdown' });
+    return true;
+  }
+  if (text.length > MAX_TEXT) {
+    await ctx.reply(`⚠️ Pesan terlalu panjang (${text.length} karakter). Maksimal ${MAX_TEXT}.`);
+    return true;
+  }
 
-  const targetLabel = { all: '👥 Semua User', active: '✅ User Aktif', banned: '🚫 User Banned' }[target] || target;
+  const { target } = pending;
+  const counts = await BroadcastRepo.getAudienceCounts();
+  const recipients = { all: counts.totalUsers, active: counts.activeUsers, banned: counts.bannedUsers }[target];
 
-  const { Markup } = await import('telegraf');
+  setPending(userId, { step: 'confirm', target, text });
+
+  // Pratinjau persis seperti yang akan diterima user (format Markdown rusak -> teks biasa).
+  let previewNote = '';
+  try {
+    const r = await sendSmart(ctx.telegram, ctx.chat.id, text);
+    if (r.plain) previewNote = '\n⚠️ Format Markdown pada pesan tidak valid; pesan akan dikirim sebagai teks biasa.';
+  } catch (err) {
+    console.error('❌ Gagal mengirim pratinjau broadcast:', err.message);
+  }
+
   await ctx.reply(
     `📋 *Konfirmasi Broadcast*\n\n` +
-    `📢 Target: ${targetLabel}\n` +
-    `📝 Pesan:\n${text}\n\n` +
+    `📢 Target: ${TARGET_LABEL[target]}\n` +
+    `👥 Penerima: *${recipients}* user\n` +
+    `📝 Panjang pesan: ${text.length} karakter (pratinjau ada di atas)${previewNote}\n\n` +
     `_Apakah kamu yakin ingin mengirim broadcast ini?_`,
     {
       parse_mode: 'Markdown',
@@ -226,96 +286,86 @@ export async function handleAdminBroadcastText(ctx) {
   return true;
 }
 
+// ─── Eksekusi ───────────────────────────────────────────────────────────────
+
 /**
- * Eksekusi broadcast.
+ * Eksekusi broadcast. Pengiriman berjalan di latar belakang (handler update Telegraf dibatasi
+ * 90 detik dan broadcast besar bisa jauh lebih lama); hasil dilaporkan lewat edit pesan.
  */
 export async function handleAdminBroadcastConfirmYes(ctx) {
   const userId = ctx.from.id;
-  const pending = pendingBroadcasts.get(userId);
+  const pending = getPending(userId);
   if (!pending || pending.step !== 'confirm') {
     return ctx.reply('❌ Tidak ada broadcast yang menunggu konfirmasi.');
   }
 
+  // Ambil draf SEKARANG: klik ganda "Kirim" tidak boleh mengirim dua kali.
+  pendingBroadcasts.delete(userId);
+
+  if (running) {
+    return ctx.reply('⏳ Masih ada broadcast yang sedang berjalan. Tunggu sampai selesai.');
+  }
+
   const { target, text } = pending;
-  const { Markup } = await import('telegraf');
+  let userIds;
+  try {
+    userIds = await BroadcastRepo.getRecipientIds(target);
+  } catch (error) {
+    console.error('❌ Error mengambil penerima broadcast:', error);
+    return ctx.reply('❌ Gagal mengambil daftar penerima: ' + error.message);
+  }
+
+  if (userIds.length === 0) {
+    return ctx.editMessageText('⚠️ Tidak ada penerima untuk target ini. Broadcast tidak dikirim.', {
+      reply_markup: { inline_keyboard: [[{ text: '🏠 Kembali ke Admin', callback_data: 'back_to_admin' }]] }
+    });
+  }
 
   await ctx.editMessageText(
-    '⏳ *Mengirim broadcast...*\n\n' +
-    'Proses pengiriman sedang berlangsung. Tunggu notifikasi selesai.',
+    `⏳ *Mengirim broadcast ke ${userIds.length} user...*\n\n` +
+    'Proses berjalan di latar belakang. Hasil akan ditampilkan di sini setelah selesai.',
     { parse_mode: 'Markdown' }
   );
 
-  try {
-    // Fetch user IDs based on target
-    let rows;
-    if (target === 'all') {
-      [rows] = await db.query('SELECT telegram_id FROM users');
-    } else if (target === 'active') {
-      [rows] = await db.query('SELECT telegram_id FROM users WHERE is_active = 1');
-    } else if (target === 'banned') {
-      [rows] = await db.query('SELECT telegram_id FROM users WHERE is_active = 0');
-    }
+  const telegram = ctx.telegram;
+  running = (async () => {
+    try {
+      const r = await sendBroadcast(telegram, userIds, text);
 
-    const userIds = rows.map(r => r.telegram_id);
-    const total = userIds.length;
-
-    // Send broadcast
-    let sent = 0, failed = 0;
-    for (const uid of userIds) {
       try {
-        await ctx.telegram.sendMessage(uid, text, { parse_mode: 'Markdown' });
-        sent++;
+        await BroadcastRepo.logAdminAction('broadcast_send', `${target} — ${r.sent} sent, ${r.blocked} blocked, ${r.failed} failed`);
+        await BroadcastRepo.saveBroadcast(target, text);
       } catch (err) {
-        failed++;
-        if (err.code === 403) {
-          // User blocked bot — maybe mark as inactive?
-          await db.query('UPDATE users SET is_active = 0 WHERE telegram_id = ?', [uid]);
-        }
+        console.error('⚠️ Broadcast terkirim tetapi gagal dicatat:', err.message);
       }
+
+      const report =
+        `✅ *Broadcast Selesai!*\n\n` +
+        `📊 *Hasil:*\n` +
+        `• Total target: *${r.total}*\n` +
+        `• ✅ Terkirim: *${r.sent}*\n` +
+        `• 🚫 Memblokir bot: *${r.blocked}*\n` +
+        `• ❌ Gagal lainnya: *${r.failed}*` +
+        (r.plain > 0 ? `\n• ℹ️ Dikirim sebagai teks biasa (format Markdown tidak valid): *${r.plain}*` : '');
+      const markup = {
+        inline_keyboard: [
+          [{ text: '📢 Broadcast Lagi', callback_data: 'admin_broadcast' }],
+          [{ text: '🏠 Kembali ke Admin', callback_data: 'back_to_admin' }]
+        ]
+      };
+      await ctx.editMessageText(report, { parse_mode: 'Markdown', reply_markup: markup })
+        .catch(() => ctx.telegram.sendMessage(ctx.from.id, report, { parse_mode: 'Markdown', reply_markup: markup }))
+        .catch((err) => console.error('⚠️ Gagal melaporkan hasil broadcast:', err.message));
+    } catch (error) {
+      console.error('❌ Error sending broadcast:', error);
+      await ctx.telegram.sendMessage(ctx.from.id, '❌ Gagal mengirim broadcast: ' + error.message).catch(() => {});
+    } finally {
+      running = null;
     }
-
-    // Log ke admin_logs
-    await db.query(
-      'INSERT INTO admin_logs (admin_action, target) VALUES (?, ?)',
-      ['broadcast_send', `${target} — ${sent} sent, ${failed} failed`]
-    );
-
-    // Simpan ke tabel broadcasts
-    await db.query(
-      'INSERT INTO broadcasts (message_text) VALUES (?)',
-      [`[${target}] ${text}`]
-    );
-
-    pendingBroadcasts.delete(userId);
-
-    await ctx.editMessageText(
-      `✅ *Broadcast Selesai!*\n\n` +
-      `📊 *Hasil:*\n` +
-      `• Total target: *${total}*\n` +
-      `• ✅ Terkirim: *${sent}*\n` +
-      `• ❌ Gagal: *${failed}*\n\n` +
-      `_User yang memblokir bot akan otomatis di-suspend._`,
-      {
-        parse_mode: 'Markdown',
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: '📢 Broadcast Lagi', callback_data: 'admin_broadcast' }],
-            [{ text: '🏠 Kembali ke Admin', callback_data: 'back_to_admin' }]
-          ]
-        }
-      }
-    );
-
-  } catch (error) {
-    console.error('❌ Error sending broadcast:', error);
-    pendingBroadcasts.delete(userId);
-    await ctx.reply('❌ Gagal mengirim broadcast: ' + error.message);
-  }
+  })();
 }
 
-/**
- * Batal broadcast.
- */
+/** Batal broadcast. */
 export async function handleAdminBroadcastConfirmNo(ctx) {
   pendingBroadcasts.delete(ctx.from.id);
   await ctx.editMessageText('❌ Broadcast dibatalkan.', {
