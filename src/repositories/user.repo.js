@@ -108,18 +108,26 @@ export async function countNewUsers() {
     return { day1: result.day1 || 0, day7: result.day7 || 0, day30: result.day30 || 0 };
 }
 
+/**
+ * User aktif dalam 24 jam terakhir = user berbeda yang melakukan aksi (menfess / hit me / show me)
+ * menurut action_rate_limits. (Sebelumnya menghitung user BARU 24 jam; itu ada di countNewUsers.)
+ */
 export async function getActiveUsersToday() {
   const [[{ total }]] = await db.query(
-    "SELECT COUNT(*) AS total FROM `users` WHERE `registered_at` >= NOW() - INTERVAL 1 DAY"
+    'SELECT COUNT(DISTINCT `telegram_id`) AS total FROM `action_rate_limits` WHERE `sent_at` >= NOW() - INTERVAL 1 DAY'
   );
-  return total;
+  return Number(total);
 }
 
+/**
+ * Jumlah user yang SEDANG di-ban (ban aktif di user_bans, sumber kebenaran yang dibaca middleware).
+ * Ban sementara yang sudah lewat tidak dihitung. Tidak mengubah data.
+ */
 export async function getBannedUsersCount() {
   const [[{ total }]] = await db.query(
-    'SELECT COUNT(*) AS total FROM `users` WHERE `is_active` = 0'
+    "SELECT COUNT(DISTINCT `telegram_id`) AS total FROM `user_bans` WHERE `is_active` = 1 AND (`ban_type` = 'permanent' OR `expires_at` > NOW())"
   );
-  return total;
+  return Number(total);
 }
 
 export async function getTotalUserConfessions(telegramId) {

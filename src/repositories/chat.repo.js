@@ -140,13 +140,19 @@ export async function endChatSession(sessionId) {
 
 export async function getSessionStats() {
   try {
-    const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM `chat_sessions`');
-    const [[{ active }]] = await db.query('SELECT COUNT(*) AS active FROM `chat_sessions` WHERE `is_active` = 1');
-    const [[{ completed }]] = await db.query('SELECT COUNT(*) AS completed FROM `chat_sessions` WHERE `is_active` = 0 AND `ended_at` IS NOT NULL');
-    const [[{ messages }]] = await db.query('SELECT COUNT(*) AS messages FROM `anonymous_messages`');
-    const [[{ reveals }]] = await db.query('SELECT COUNT(*) AS reveals FROM `reveal_status` WHERE `revealed` = 1');
-
-    return { total, active, completed, messages, reveals };
+    // Chat anonim kini disimpan di anonymous_chats (chat_sessions = tabel lama). Isi pesan tidak
+    // disimpan (hanya diteruskan), jadi `messages` selalu 0.
+    const [[row]] = await db.query(
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(status = 'active'), 0) AS active,
+              COALESCE(SUM(status <> 'active'), 0) AS completed,
+              COALESCE(SUM(revealed_at IS NOT NULL), 0) AS reveals
+       FROM \`anonymous_chats\``
+    );
+    return {
+      total: Number(row.total), active: Number(row.active), completed: Number(row.completed),
+      messages: 0, reveals: Number(row.reveals),
+    };
   } catch (error) {
     console.error('Error getting session stats:', error);
     return { total: 0, active: 0, completed: 0, messages: 0, reveals: 0 };

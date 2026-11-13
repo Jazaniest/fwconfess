@@ -10,7 +10,7 @@ import { isAdmin, adminMiddleware } from '../middleware/admin-auth.js';
 import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 
 // Import Handlers
-import { handleAdminStats } from '../handlers/admin/admin-stats.js';
+import { handleAdminStats, handleAdminDetailedStats } from '../handlers/admin/admin-stats.js';
 import {
   handleAdminReports, handleAdminReportsFilter, handleAdminReportDetail,
   handleAdminReportStatus, handleAdminReportDelete, handleAdminReportDeleteConfirm,
@@ -59,6 +59,11 @@ import {
 
 
 export default function adminPanel(bot, targetChannelId) {
+  // Jawab callback dulu agar spinner tombol berhenti, lalu jalankan handler.
+  const ack = (fn) => async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    return fn(ctx);
+  };
   console.log('👑 Admin panel initialized');
   const adminInputState = new Map();
 
@@ -73,18 +78,15 @@ export default function adminPanel(bot, targetChannelId) {
   }
 
   // General Admin
-  bot.action('admin_stats', adminMiddleware, handleAdminStats);
+  bot.action('admin_stats', adminMiddleware, ack(handleAdminStats));
+  bot.action('admin_detailed_stats', adminMiddleware, ack(handleAdminDetailedStats));
   bot.action('admin_settings', adminMiddleware, handleAdminSettings);
   bot.action('back_to_admin', adminMiddleware, async (ctx) => {
     await ctx.answerCbQuery();
     await showAdminMenu(ctx);
    });
 
-  // Reports (callback dijawab dulu agar spinner tombol berhenti)
-  const ack = (fn) => async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
-    return fn(ctx);
-  };
+  // Reports
   bot.action('admin_reports', adminMiddleware, ack(handleAdminReports));
   bot.action(/^admin_reports_filter_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportsFilter(ctx, ctx.match[1], parseInt(ctx.match[2]))));
   bot.action(/^admin_report_detail_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportDetail(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3])));

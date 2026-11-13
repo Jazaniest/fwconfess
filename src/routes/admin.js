@@ -6,6 +6,7 @@ import * as ConfessionRepo from '../repositories/confession.repo.js';
 import * as ReportRepo from '../repositories/report.repo.js';
 import * as ChatRepo from '../repositories/chat.repo.js';
 import * as ConfigRepo from '../repositories/config.repo.js';
+import * as StatsRepo from '../repositories/stats.repo.js';
 import * as BanRepo from '../repositories/ban.repo.js';
 import { configService } from '../services/config.service.js';
 
@@ -134,9 +135,9 @@ router.get('/reports', async (req, res) => {
 router.get('/chat', async (req, res) => {
     const page = Math.max(0, parseInt(req.query.page) || 0);
     const offset = page * PER_PAGE;
-    const totalResult = await safeQuery(db.query('SELECT COUNT(*) AS total FROM chat_sessions'), [{ total: 0 }]);
-    const total = totalResult[0]?.total || 0;
-    const sessions = await safeQuery(db.query('SELECT * FROM chat_sessions ORDER BY created_at DESC LIMIT ? OFFSET ?', [PER_PAGE, offset]).then(r => r[0]), []);
+    // Chat anonim ada di anonymous_chats (chat_sessions = tabel lama yang sudah tidak ditulis).
+    const total = await safeQuery(StatsRepo.countAnonymousChats(), 0, 'chat count');
+    const sessions = await safeQuery(StatsRepo.listAnonymousChats(PER_PAGE, offset), [], 'chat list');
     res.render('chat', { nav: activeNav('/admin/chat'), title: 'Chat Sessions', sessions, total, page, totalPages: Math.ceil(total / PER_PAGE) });
 });
 
@@ -156,7 +157,7 @@ router.get('/statistics', async (req, res) => {
         safeQuery(ReportRepo.getTotalReports(), 0),
         safeQuery(ChatRepo.getSessionStats(), { active: 0, messages: 0 }),
         safeQuery(ConfigRepo.getTotalDonations(), 0),
-        safeQuery(db.query("SELECT COUNT(*) AS total FROM dagetan WHERE status = 'waiting'").then(r => r[0][0].total), 0),
+        safeQuery(db.query("SELECT COUNT(*) AS total FROM dagetan WHERE status = 'waiting'").then(r => r[0][0].total), 0, 'daget'),
         safeQuery(UserRepo.countNewUsers(), { day1: 0 }),
         safeQuery(ReportRepo.getReportStats(), { pending: 0 }),
     ]);

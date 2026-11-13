@@ -24,10 +24,6 @@
     <p class="text-2xl font-bold text-green-600"><%= locals.stats?.activeChatSessions || 0 %></p>
   </div>
   <div class="bg-white p-4 rounded shadow">
-    <p class="text-sm text-gray-500">Pesan Anonymous</p>
-    <p class="text-2xl font-bold text-indigo-600"><%= locals.stats?.totalMessages || 0 %></p>
-  </div>
-  <div class="bg-white p-4 rounded shadow">
     <p class="text-sm text-gray-500">Total Donasi</p>
     <p class="text-2xl font-bold text-pink-600"><%= locals.stats?.totalDonations ? 'Rp' + Number(locals.stats.totalDonations).toLocaleString('id-ID') : 'Rp0' %></p>
   </div>
