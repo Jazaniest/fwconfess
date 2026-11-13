@@ -277,7 +277,7 @@ export async function handleAdminRankLimitEdit(ctx, rank) {
   if (!rankData) return ctx.reply('❌ Rank tidak ditemukan.');
 
   await ctx.editMessageText(
-    `✏️ *Edit Rank: ${rank}*\n\nStatus: ${rankData.is_active ? '✅ Aktif' : '❌ Nonaktif'}\n\n📊 *Limit saat ini:*\n• Confess: *${rankData.max_count}x*\n• Hit Me: *${rankData.hitme_max_count}x*\n• Show Me: *${rankData.showme_max_count}x*\n\nPilih aksi:`,
+    `✏️ *Edit Rank: ${rank}*\n\nStatus: ${rankData.is_active ? '✅ Aktif' : '❌ Nonaktif'}\n\n📊 *Limit saat ini:*\n• Confess: *${rankData.max_count}x*\n• Hit Me: *${rankData.hitme_max_count}x*\n• Show Me: *${rankData.showme_max_count}x*\n\n💰 *Harga:* ${rankData.price_coins ?? 0} 🪙 / Rp ${Number(rankData.price_idr ?? 0).toLocaleString('id-ID')}\n\nPilih aksi:`,
     {
       parse_mode: 'Markdown',
       reply_markup: {
@@ -286,6 +286,7 @@ export async function handleAdminRankLimitEdit(ctx, rank) {
           [{ text: '✏️ Limit Confess', callback_data: `admin_rank_setlimit_${rank}_confess` }],
           [{ text: '✏️ Limit Hit Me', callback_data: `admin_rank_setlimit_${rank}_hitme` }],
           [{ text: '✏️ Limit Show Me', callback_data: `admin_rank_setlimit_${rank}_showme` }],
+          [{ text: '💰 Ubah Harga', callback_data: `admin_rank_price_edit_${rank}` }],
           [{ text: '🔙 Kembali', callback_data: 'admin_rank_settings' }]
         ]
       }

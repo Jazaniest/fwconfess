@@ -7,7 +7,6 @@ import { Database } from './database.js';
 import { configService } from '../services/config.service.js';
 import { handleAdminInputText } from '../handlers/admin/admin-input.js';
 import { isAdmin, adminMiddleware } from '../middleware/admin-auth.js';
-import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 
 // Import Handlers
 import { handleAdminStats, handleAdminDetailedStats } from '../handlers/admin/admin-stats.js';
@@ -53,8 +52,11 @@ import {
 import {
   handleAdminRankManagement,
   handleAdminCreateRank,
+  handleAdminCreateRankConfirm,
+  handleRankCreateInput,
   handleAdminEditRank,
   handleAdminDeleteRank,
+  handleAdminDeleteRankConfirm,
 } from '../handlers/admin/admin-rank-management.js';
 
 
@@ -143,31 +145,15 @@ export default function adminPanel(bot, targetChannelId) {
   bot.action('admin_rl_reset', adminMiddleware, handleAdminRlReset);
   bot.action('admin_rl_reset_confirm', adminMiddleware, handleAdminRlResetConfirm);
 
-  bot.action('admin_rank_create_confirm_yes', adminMiddleware, async (ctx) => {
-    const userId = ctx.from.id;
-    if (!adminInputState.has(userId) || adminInputState.get(userId).action !== 'rank_create_confirm') {
-      return ctx.answerCbQuery('⚠️ Sesi input sudah berakhir atau tidak valid.', { show_alert: true });
-    }
-
-    const { data } = adminInputState.get(userId);
-    try {
-      await RankLimitRepo.createRankLimit(data);
-      adminInputState.delete(userId);
-      await ctx.editMessageText('✅ Rank baru berhasil dibuat!');
-      // Panggil kembali menu manajemen untuk menampilkan daftar yang diperbarui
-      await handleAdminRankManagement(ctx);
-    } catch (error) {
-      console.error("Gagal membuat rank baru:", error);
-      adminInputState.delete(userId);
-      await ctx.editMessageText('❌ Gagal menyimpan rank baru ke database.');
-    }
-  });
+  bot.action('admin_rank_create_confirm_yes', adminMiddleware, ack((ctx) => handleAdminCreateRankConfirm(ctx, adminInputState)));
 
   // Rank System Settings (Limits)
-  bot.action('admin_rank_management', adminMiddleware, handleAdminRankManagement);
-  bot.action('admin_rank_create_new', adminMiddleware, (ctx) => handleAdminCreateRank(ctx, adminInputState));
-  bot.action(/^admin_rank_edit_(.+)$/, adminMiddleware, handleAdminEditRank);
-  bot.action(/^admin_rank_delete_(.+)$/, adminMiddleware, handleAdminDeleteRank);
+  bot.action('admin_rank_management', adminMiddleware, ack((ctx) => handleAdminRankManagement(ctx, adminInputState)));
+  bot.action('admin_rank_create_new', adminMiddleware, ack((ctx) => handleAdminCreateRank(ctx, adminInputState)));
+  bot.action(/^admin_rank_edit_(.+)$/, adminMiddleware, ack((ctx) => handleAdminEditRank(ctx, ctx.match[1])));
+  // 'delete_confirm' harus didaftarkan SEBELUM 'delete' (pola (.+) akan menelan "confirm_<rank>" sebagai nama rank).
+  bot.action(/^admin_rank_delete_confirm_(.+)$/, adminMiddleware, ack((ctx) => handleAdminDeleteRankConfirm(ctx, ctx.match[1])));
+  bot.action(/^admin_rank_delete_(.+)$/, adminMiddleware, ack((ctx) => handleAdminDeleteRank(ctx, ctx.match[1])));
   bot.action('admin_rank_settings', adminMiddleware, handleAdminRankSettings);
   bot.action('admin_rank_prices', adminMiddleware, handleAdminRankPrices);
   bot.action(/^admin_rank_price_edit_(.+)$/, adminMiddleware, (ctx) => handleAdminRankEditPrice(ctx, ctx.match[1], adminInputState));
@@ -233,64 +219,8 @@ export default function adminPanel(bot, targetChannelId) {
     const userId = ctx.from.id;
 
     try {
-      if (state.action === 'rank_create_name') {
-        const name = text;
-        const existing = await RankLimitRepo.getRankLimitByName(name);
-        if (existing) {
-            return ctx.reply('❌ Nama rank tersebut sudah ada. Silakan gunakan nama lain.');
-        }
-        state.data.rank = name;
-        state.action = 'rank_create_emoji';
-        adminInputState.set(userId, state);
-        await ctx.reply('✏️ *Langkah 2: Emoji Rank*\n\nKirimkan emoji untuk rank ini (opsional, ketik - untuk melewati).');
-      } else if (state.action === 'rank_create_emoji') {
-        state.data.emoji = text === '-' ? null : text;
-        state.action = 'rank_create_max_count';
-        adminInputState.set(userId, state);
-        await ctx.reply('✏️ *Langkah 3: Limit Menfess*\n\nBerapa kali user dengan rank ini bisa mengirim menfess per hari?');
-      } else if (state.action === 'rank_create_max_count') {
-        const max_count = parseInt(text, 10);
-        if (isNaN(max_count) || max_count < 0) return ctx.reply('❌ Masukkan angka yang valid (>= 0).');
-        state.data.max_count = max_count;
-        state.action = 'rank_create_hitme_max_count';
-        adminInputState.set(userId, state);
-        await ctx.reply('✏️ *Langkah 4: Limit Hit Me*\n\nBerapa kali user bisa menggunakan /hitme per hari?');
-      } else if (state.action === 'rank_create_hitme_max_count') {
-        const hitme_max_count = parseInt(text, 10);
-        if (isNaN(hitme_max_count) || hitme_max_count < 0) return ctx.reply('❌ Masukkan angka yang valid (>= 0).');
-        state.data.hitme_max_count = hitme_max_count;
-        state.action = 'rank_create_showme_max_count';
-        adminInputState.set(userId, state);
-        await ctx.reply('✏️ *Langkah 5: Limit Show Me*\n\nBerapa kali user bisa menggunakan /showme per hari?');
-      } else if (state.action === 'rank_create_showme_max_count') {
-        const showme_max_count = parseInt(text, 10);
-        if (isNaN(showme_max_count) || showme_max_count < 0) return ctx.reply('❌ Masukkan angka yang valid (>= 0).');
-        state.data.showme_max_count = showme_max_count;
-        state.action = 'rank_create_price_coins';
-        adminInputState.set(userId, state);
-        await ctx.reply('✏️ *Langkah 6: Harga (Koin)*\n\nBerapa harga rank ini dalam koin? (Ketik 0 jika gratis)');
-      } else if (state.action === 'rank_create_price_coins') {
-        const price_coins = parseInt(text, 10);
-        if (isNaN(price_coins) || price_coins < 0) return ctx.reply('❌ Masukkan angka yang valid (>= 0).');
-        state.data.price_coins = price_coins;
-        state.data.price_idr = price_coins * 1000; // Asumsi konversi 1 koin = Rp 1000
-
-        // Konfirmasi
-        const { rank, emoji, max_count, hitme_max_count, showme_max_count, price_coins: final_price_coins, price_idr: final_price_idr } = state.data;
-        let confText = `🔎 *Konfirmasi Rank Baru*\n\n` +
-                       `Nama: ${rank}\n` +
-                       (emoji ? `Emoji: ${emoji}\n` : '') +
-                       `Limit Menfess: ${max_count}x\n` +
-                       `Limit Hit Me: ${hitme_max_count}x\n` +
-                       `Limit Show Me: ${showme_max_count}x\n` +
-                       `Harga: ${final_price_coins} 🪙 (Rp ${final_price_idr.toLocaleString('id-ID')})\n\n` +
-                       `Apakah data sudah benar?`;
-
-        adminInputState.set(userId, { action: 'rank_create_confirm', data: state.data });
-        await ctx.reply(confText, {
-            parse_mode: 'Markdown',
-            reply_markup: { inline_keyboard: [[{ text: '✅ Ya, Simpan', callback_data: 'admin_rank_create_confirm_yes' }, { text: '❌ Batal', callback_data: 'admin_rank_management' }]] },
-        });
+      if (state.action.startsWith('rank_create_')) {
+        await handleRankCreateInput(ctx, state, adminInputState);
       } else {
         const handled = await handleAdminInputText(ctx, state, adminInputState);
         if (!handled) return next();

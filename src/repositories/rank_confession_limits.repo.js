@@ -29,8 +29,9 @@ export async function getRankLimitByName(rank) {
  */
 export async function createRankLimit(limitData) {
   const { rank, max_count, hitme_max_count, showme_max_count, price_coins, price_idr } = limitData;
+  // is_active = 1: rank baru langsung bisa dipakai (tanpa ini kolom NULL = nonaktif).
   const [result] = await db.query(
-    `INSERT INTO \`rank_confession_limits\` (\`rank\`, max_count, hitme_max_count, showme_max_count, price_coins, price_idr) VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO \`rank_confession_limits\` (\`rank\`, max_count, is_active, hitme_max_count, showme_max_count, price_coins, price_idr) VALUES (?, ?, 1, ?, ?, ?, ?)`,
     [rank, max_count, hitme_max_count, showme_max_count, price_coins, price_idr]
   );
   return result;
@@ -57,4 +58,23 @@ export async function updateRankLimit(rankName, limitData) {
  */
 export async function deleteRankLimit(rankName) {
   await db.query('DELETE FROM `rank_confession_limits` WHERE `rank` = ?', [rankName]);
+}
+
+/** Jumlah user yang memakai sebuah rank. */
+export async function countUsersWithRank(rankName) {
+  const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM `users` WHERE `rank` = ?', [rankName]);
+  return Number(total);
+}
+
+/**
+ * Hapus rank hanya jika TIDAK ada user yang memakainya (satu statement atomik: tidak ada celah
+ * antara pengecekan dan penghapusan).
+ * @returns {Promise<boolean>} true jika terhapus.
+ */
+export async function deleteRankLimitIfUnused(rankName) {
+  const [res] = await db.query(
+    'DELETE FROM `rank_confession_limits` WHERE `rank` = ? AND NOT EXISTS (SELECT 1 FROM `users` WHERE `rank` = ?)',
+    [rankName, rankName]
+  );
+  return res.affectedRows === 1;
 }
