@@ -13,6 +13,8 @@ const router = Router();
 const PER_PAGE = 20;
 
 // --- Navigasi ---
+// Broadcast, Blacklist, dan Logs dikeluarkan: view-nya ada tetapi route-nya belum diimplementasikan (404).
+// Broadcast dijalankan lewat panel admin di bot Telegram.
 const NAV = [
   { url: '/admin', label: 'Dashboard', icon: 'grid-outline' },
   { url: '/admin/users', label: 'Users', icon: 'people-outline' },
@@ -21,9 +23,6 @@ const NAV = [
   { url: '/admin/chat', label: 'Chat Sessions', icon: 'chatbubbles-outline' },
   { url: '/admin/donations', label: 'Donations', icon: 'wallet-outline' },
   { url: '/admin/statistics', label: 'Statistics', icon: 'stats-chart-outline' },
-  { url: '/admin/broadcast', label: 'Broadcast', icon: 'megaphone-outline' },
-  { url: '/admin/blacklist', label: 'Blacklist', icon: 'ban-outline' },
-  { url: '/admin/logs', label: 'Logs', icon: 'document-text-outline' },
   { url: '/admin/settings', label: 'Settings', icon: 'options-outline' },
 ];
 
