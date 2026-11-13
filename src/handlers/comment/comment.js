@@ -123,15 +123,9 @@ export default function commentHandler(bot, discussionGroupId) {
    * @param {number} messageId - ID pesan confession
    * @returns {Promise<Object|null>} Data pembuat confession
    */
-  async function findConfessionAuthor(messageId) {
-    try {
-      // Implementasi pencarian pembuat confession
-      // return await Database.findConfessionByMessageId(messageId);
-      return null;
-    } catch (error) {
-      console.error('❌ Error finding confession author:', error);
-      return null;
-    }
+  async function findConfessionAuthor(_messageId) {
+    // Belum diimplementasikan (stub). Rencana: Database.findConfessionByMessageId(messageId)
+    return null;
   }
 
   /**
@@ -139,16 +133,9 @@ export default function commentHandler(bot, discussionGroupId) {
    * @param {number} messageId - ID pesan confession
    * @returns {Promise<Object>} Statistik komentar
    */
-  async function getCommentStats(messageId) {
-    try {
-      // Implementasi mendapatkan statistik komentar
-      // const stats = await Database.getCommentStats(messageId);
-      // return stats || { count: 0, lastComment: null };
-      return { count: 0, lastComment: null };
-    } catch (error) {
-      console.error('❌ Error getting comment stats:', error);
-      return { count: 0, lastComment: null };
-    }
+  async function getCommentStats(_messageId) {
+    // Belum diimplementasikan (stub). Rencana: Database.getCommentStats(messageId)
+    return { count: 0, lastComment: null };
   }
 
   // Event listener untuk komentar baru di grup diskusi (opsional)
