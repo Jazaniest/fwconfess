@@ -12,7 +12,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Router teks global (chat/register/confess/profil) | src/bot.js setupBot | DB | P1 | verified | Prioritas: edit origin > chat anonim > registrasi > menfess > daget. Lihat "Verifikasi rakitan bot". Daget masih broken |
 | Komentar menfess | src/handlers/comment/comment.js:156 | DB, grup diskusi | P1 | verified (sebagian) | 13 test di tests/features/comment.test.js lulus; lint `no-unreachable` (catch di stub `findConfessionAuthor`/`getCommentStats`) diperbaiki. Lihat "Verifikasi komentar". Belum diuji di Telegram asli (format URL) |
 | Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | verified | 51 test di tests/features/showme.test.js lulus. Tombol dari menfess kini memakai channel_message_id. Lihat "Verifikasi Show Me" & "Keputusan Show Me" |
-| Lapor konten | src/handlers/report/report.js:33,81,114 | DB | P2 | unverified | `targetChannelId` tidak dipakai (lint:17) |
+| Lapor konten | src/handlers/report/report.js | DB | P2 | verified | 23 test di tests/features/report.test.js (9 gagal di kode lama). Lihat "Verifikasi lapor konten". Sisi admin (daftar/tindak lanjut laporan) BELUM dites |
 | Hit me / superhit (mulai chat anonim) | src/commands/hitme.js:33,72 | DB, ekonomi (koin) | P1 | verified | 51 test di tests/features/hitme.test.js lulus (46 gagal di kode lama). Lihat "Verifikasi Hit me / chat anonim". Produksi: tabel `anonymous_chats`, `hitme_requests` (README.md) harus ada |
 | Persetujuan hit me | src/handlers/chat/request-manager.js:29,34 | DB | P1 | verified | Terima/tolak, antrian, Super Hit duluan, kedaluwarsa 10 menit (job). Tercakup di hitme.test.js |
 | Chat anonim (endchat, end_chat, continue) | src/commands/hitme.js:289-309 | DB | P1 | verified | Relay pesan, /endchat, tombol end_chat_<id>, cleanup sesi tak aktif. Router teks di src/bot.js belum dites (butuh startBot) |
@@ -368,3 +368,20 @@ Terbuka:
 - Database `menfess_bot_test` ternyata sudah tidak ada di MySQL lokal (MariaDB 10.4.32, XAMPP) saat sesi ini; dibuat ulang kosong (`CREATE DATABASE menfess_bot_test utf8mb4`), skema diterapkan otomatis oleh `tests/global-setup.js`. Penyebab hilangnya tidak diketahui (bukan dari test: `resetDb` hanya mengosongkan tabel).
 - Membangun skema dari nol menemukan satu masalah: `ad_view_tokens.expires_at TIMESTAMP NOT NULL` tanpa DEFAULT ditolak MariaDB 10.4 (NO_ZERO_DATE). `tests/schema.missing.sql` kini memberi `DEFAULT CURRENT_TIMESTAMP` (kode selalu mengisi kolom ini). DDL produksi (migrations/001) tidak diubah.
 - Suite penuh dari DB bersih: 22 file / 654 test lulus.
+
+## Verifikasi lapor konten
+Test: `tests/features/report.test.js` (23 test; `reportHandler` asli + alur end-to-end via `confessCommand`, MySQL test). Suite penuh: 23 file / 677 test lulus; lint 0 error.
+Bug yang diperbaiki (`handlers/report/report.js`):
+- **Semua alert error tidak pernah tampil:** handler memanggil `answerCbQuery()` di awal, lalu `answerCbQuery(teks, {show_alert})` lagi untuk "belum terdaftar", "tidak ditemukan", "milik sendiri", "sudah pernah melapor". Telegram hanya menerima satu jawaban per callback, jadi user melihat tombol diam tanpa penjelasan (dan error tercatat di bot.catch). Kini tiap cabang menjawab tepat sekali.
+- **DM gagal (user belum /start atau memblokir bot):** `sendMessage` melempar tak tertangkap dan sesi sudah tersimpan. Kini alert berisi petunjuk ("buka chat dengan bot, tekan /start") dan sesi hanya disimpan setelah DM terkirim.
+- **Simpan gagal:** sesi sudah dihapus sehingga "coba lagi nanti" mustahil tanpa klik Report ulang dari channel. Kini sesi dikembalikan dan ada tombol "Coba lagi".
+- **Balapan antar sesi:** `hasUserReported` hanya dicek saat mulai; kini dicek lagi saat menyimpan (tabel `reports` tidak punya UNIQUE).
+- Perbandingan penulis vs pelapor memakai `String()` (aman untuk id BIGINT berupa string).
+Terbukti: laporan tersimpan dengan `target_message_id` = `confessions.id` (nama kolom menyesatkan) dan terbaca oleh `getReportWithDetail` (dipakai panel admin).
+Belum / terbuka:
+1. Sisi admin: `admin-reports.js` (daftar, detail, tandai handled/rejected, tindakan atas menfess) dan route web `/admin/reports` belum dites.
+2. Tidak ada tindakan otomatis (mis. N laporan berbeda -> sembunyikan/hapus menfess) dan admin tidak diberi tahu saat laporan baru masuk; harus membuka panel.
+3. Tidak ada batas laporan per user (satu user bisa melaporkan semua menfess).
+4. Pelapor yang sedang di-ban tidak diblokir di channel (ban middleware hanya mencakup chat pribadi dan grup diskusi).
+5. Sesi laporan hanya di memori (hilang saat restart), tanpa kedaluwarsa.
+6. Kolom `reports.target_message_id` sebenarnya menyimpan id menfess (bukan id pesan Telegram); `targetChannelId` tidak dipakai (lint).

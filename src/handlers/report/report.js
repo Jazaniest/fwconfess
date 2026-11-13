@@ -30,51 +30,60 @@ export default function reportHandler(bot, targetChannelId) {
     }
 
     // ── Langkah 1: User klik tombol Report di channel ──────────────────────────
+    // Setiap cabang menjawab callback TEPAT SEKALI: jawaban kedua ditolak Telegram, sehingga
+    // alert (belum terdaftar, report sendiri, dst.) tidak akan pernah tampil bila sudah dijawab di awal.
     bot.action(/^report_start_(\d+)$/, async (ctx) => {
-        await ctx.answerCbQuery();
-        const channelMessageId = parseInt(ctx.match[1]);
+        const channelMessageId = parseInt(ctx.match[1], 10);
         const userId = ctx.from.id;
+        const alert = (text) => ctx.answerCbQuery(text, { show_alert: true });
 
         // Cek apakah user terdaftar
         const user = await Database.getUserById(userId);
         if (!user) {
-            return ctx.answerCbQuery('❌ Kamu belum terdaftar!\n\nDaftar terlebih dahulu untuk bisa melaporkan confession.', { show_alert: true });
+            return alert('❌ Kamu belum terdaftar!\n\nDaftar terlebih dahulu untuk bisa melaporkan confession.');
         }
 
         // Cek confession ada di DB
         const confession = await Database.getConfessionByChannelMessageId(channelMessageId);
         if (!confession) {
-            return ctx.answerCbQuery('❌ Confession tidak ditemukan.', { show_alert: true });
+            return alert('❌ Confession tidak ditemukan.');
         }
 
         // Cegah self-report
-        if (confession.telegram_id === userId) {
-            return ctx.answerCbQuery('❌ Kamu tidak bisa melaporkan confession milik sendiri.', { show_alert: true });
+        if (String(confession.telegram_id) === String(userId)) {
+            return alert('❌ Kamu tidak bisa melaporkan confession milik sendiri.');
         }
 
         // Cek apakah sudah pernah report confession ini
         const alreadyReported = await Database.hasUserReported(userId, confession.id);
         if (alreadyReported) {
-            return ctx.answerCbQuery('⚠️ Kamu sudah pernah melaporkan confession ini sebelumnya.', { show_alert: true });
+            return alert('⚠️ Kamu sudah pernah melaporkan confession ini sebelumnya.');
         }
 
-        // Simpan state
-        pendingReport.set(userId, { channelMessageId, confessionId: confession.id });
-
-        // Kirim pilihan alasan ke bot user
+        // Kirim pilihan alasan ke chat pribadi user
         const buttons = REPORT_REASONS.map(r => ([
-        Markup.button.callback(r.label, `report_reason_${r.value}`)
+            Markup.button.callback(r.label, `report_reason_${r.value}`)
         ]));
         buttons.push([Markup.button.callback('❌ Batal', 'report_cancel')]);
 
-        await ctx.telegram.sendMessage(
-            ctx.from.id,
-            '🚩 *Laporkan Confession*\n\nPilih alasan laporan kamu:',
-            {
-                parse_mode: 'Markdown',
-                reply_markup: { inline_keyboard: buttons }
-            }
-        );
+        try {
+            await ctx.telegram.sendMessage(
+                userId,
+                '🚩 *Laporkan Confession*\n\nPilih alasan laporan kamu:',
+                {
+                    parse_mode: 'Markdown',
+                    reply_markup: { inline_keyboard: buttons }
+                }
+            );
+        } catch (error) {
+            // Bot tidak bisa mengirim DM (user belum pernah /start atau memblokir bot).
+            console.warn(`⚠️ [REPORT] Gagal mengirim pilihan alasan ke ${userId}: ${error.message}`);
+            return alert('⚠️ Bot tidak bisa mengirim pesan ke kamu. Buka chat dengan bot, tekan /start, lalu klik Report lagi.');
+        }
+
+        // State disimpan setelah DM terkirim (jika DM gagal, tidak ada sesi yang menggantung)
+        pendingReport.set(userId, { channelMessageId, confessionId: confession.id });
+        await ctx.answerCbQuery('📩 Cek chat pribadi dengan bot untuk memilih alasan.');
     });
 
     // ── Langkah 2: User pilih alasan ───────────────────────────────────────────
@@ -83,30 +92,38 @@ export default function reportHandler(bot, targetChannelId) {
         const userId = ctx.from.id;
         const reasonValue = ctx.match[1];
 
-        if (!pendingReport.has(userId)) {
-        return ctx.editMessageText('⚠️ Sesi report sudah kedaluwarsa. Silakan klik tombol Report lagi.');
+        const pending = pendingReport.get(userId);
+        if (!pending) {
+            return ctx.editMessageText('⚠️ Sesi report sudah kedaluwarsa. Silakan klik tombol Report lagi.');
         }
 
         const reason = REPORT_REASONS.find(r => r.value === reasonValue);
         if (!reason) {
-        return ctx.editMessageText('❌ Alasan tidak valid.');
+            return ctx.editMessageText('❌ Alasan tidak valid.');
         }
 
-        const { confessionId } = pendingReport.get(userId);
+        // Ambil sesi dulu (klik ganda tidak boleh menyimpan dua laporan); kembalikan jika gagal.
         pendingReport.delete(userId);
 
         try {
-        await Database.saveReport(userId, confessionId, reason.value);
+            if (await Database.hasUserReported(userId, pending.confessionId)) {
+                return await ctx.editMessageText('⚠️ Kamu sudah pernah melaporkan confession ini sebelumnya.');
+            }
+            await Database.saveReport(userId, pending.confessionId, reason.value);
 
-        await ctx.editMessageText(
-            `✅ *Laporan berhasil dikirim!*\n\n` +
-            `Alasan: ${reason.label}\n\n` +
-            `_Terima kasih, tim kami akan meninjau laporan ini._`,
-            { parse_mode: 'Markdown' }
-        );
+            await ctx.editMessageText(
+                `✅ *Laporan berhasil dikirim!*\n\n` +
+                `Alasan: ${reason.label}\n\n` +
+                `_Terima kasih, tim kami akan meninjau laporan ini._`,
+                { parse_mode: 'Markdown' }
+            );
         } catch (error) {
-        console.error('❌ Error saving report:', error);
-        await ctx.editMessageText('❌ Gagal mengirim laporan. Silakan coba lagi nanti.');
+            console.error('❌ Error saving report:', error);
+            pendingReport.set(userId, pending); // user bisa memilih alasan lagi tanpa mengulang dari channel
+            await ctx.editMessageText(
+                '❌ Gagal mengirim laporan. Silakan coba lagi nanti.',
+                { reply_markup: { inline_keyboard: [[Markup.button.callback('🔁 Coba lagi', `report_reason_${reason.value}`)]] } }
+            ).catch(() => {});
         }
     });
 
