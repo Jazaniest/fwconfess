@@ -1,0 +1,166 @@
+# STATUS
+
+Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `unverified` kecuali ditandai lain. Kode di `.claude/worktrees/**` diabaikan.
+
+| Fitur | File:baris | Dependensi | Prioritas | Status | Catatan |
+|---|---|---|---|---|---|
+| Bootstrap server + keep-alive | server.js:52, 46 | Express, bot | P1 | unverified | Mode webhook di server.js:57-64 |
+| Middleware session/maintenance/ban/badge | src/bot.js:36-39 | DB, config | P1 | broken | tabel `user_bans` belum ada (ban middleware / `getActiveBan`, ban.repo.js:30) |
+| /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | unverified | |
+| Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | broken | kolom `users.referrer_id` belum ada (INSERT register.js:112). Panggilan `processReferralRewards` dikomentari (baris 122) |
+| Kirim menfess (btn_confess, /menfess, /cancel) | src/commands/confess.js:37,86; start.js:94 | DB, channel Telegram | P1 | verified | Tombol -> teks -> DB -> grup diskusi -> channel -> tombol, diuji 50 test (tests/features/confess.test.js, tests/repositories/confession.repo.test.js) dengan Telegram di-stub. Belum diuji: command `/menfess` (start.js:94), pengiriman ke Telegram asli. Pertanyaan terbuka 1-5 dan 7 sudah diputuskan & diperbaiki (lihat "Keputusan menfess"); #6 (escape Markdown) dites manual oleh pemilik, belum dikonfirmasi |
+| Router teks global (chat/register/confess/profil) | src/bot.js:59,62 | DB | P1 | unverified | Urutan handler `bot.on('text')` kritis |
+| Komentar menfess | src/handlers/comment/comment.js:156 | DB, grup diskusi | P1 | broken | lint: unreachable code baris 131 & 148 |
+| Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | unverified | |
+| Lapor konten | src/handlers/report/report.js:33,81,114 | DB | P2 | unverified | `targetChannelId` tidak dipakai (lint:17) |
+| Hit me / superhit (mulai chat anonim) | src/commands/hitme.js:33,72 | DB, ekonomi (koin) | P1 | broken | tabel `action_rate_limits` belum ada (rate limit hitme/showme via `Database.countRecentActions`). Tabel koin (`user_wallets`, `coin_transactions`) ada |
+| Persetujuan hit me | src/handlers/chat/request-manager.js:29,34 | DB | P1 | unverified | |
+| Chat anonim (endchat, end_chat, continue) | src/commands/hitme.js:269,274,279 | DB | P1 | unverified | |
+| Reveal identitas | src/handlers/chat/reveal-manager.js:18-46 | DB | P2 | unverified | |
+| Command debug chat (chatstatus, forceend, debugchat, syncsessions, forceuser, force_cleanup) | src/commands/hitme.js:291,330,357,375,383,392 | DB | P3 | unverified | Cek apakah dibatasi admin |
+| Profil + edit + privasi | src/commands/profile.js:22-64 | DB | P2 | broken | kolom `users.confession_count`, `referrer_id`, `free_menfess_balance` belum ada (user.repo.js:9,22; profile.js:42) |
+| Saldo / topup | src/commands/economy.js:6,64,65,70 | DB, payment (Trakteer) | P1 | unverified | |
+| Webhook pembayaran Trakteer | src/routes/payment.js:35 | payment, DB | P1 | verified (secret + idempotensi) | Secret aktif lagi (fail closed), donasi & rank idempoten, 15 test di tests/features/payment.test.js. Masih: tabel `referral_payouts` & kolom `users.referrer_id` belum ada (referral di payment gagal diam-diam); `COIN_PACKAGES`, `EconomyRepo`, `LeaderboardRepo` tidak dipakai. Lihat "Perbaikan keamanan webhook" |
+| Top-up koin via webhook | src/routes/payment.js | payment, ekonomi | P1 | not-implemented | webhook tidak mengkredit koin, butuh payload Trakteer asli (tests/fixtures/trakteer-sample.json) |
+| Rank (/rank, beli dengan koin) | src/commands/rank.js:57,59,64 | DB, ekonomi | P2 | unverified | Rank subscription: migrations/002 |
+| Tonton iklan (/tontoniklan) | src/commands/watchAd.js:13 | DB, API iklan eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada di schema.sql (hanya di migrations/001; applySchema tidak membaca migrations). SQL langsung di command (watchAd.js:43,74), menyalahi konvensi. `Markup` tidak dipakai |
+| Webhook iklan selesai | src/routes/adWebhook.js:8 | DB, API eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada; kolom `users.free_menfess_balance` belum ada |
+| Leaderboard | src/commands/leaderboard.js:33,68 | DB | P2 | unverified | |
+| Cron reset mingguan | src/bot.js:129; src/jobs/weekly-reset.js | DB, Telegram | P2 | unverified | |
+| Cron bersih sesi chat/request | src/bot.js:137 | DB | P2 | unverified | |
+| Daget (bagi-bagi koin) | src/handlers/daget.js:173-254 | DB, ekonomi | P2 | broken | tabel `dagetan`/`daget_winners` ada tapi kolom beda dengan kode (`title`, `ranks`, `created_by`, `drawn_at`, `telegram_id`, `username` belum ada; `message_id`, `creator_id`, `amount` NOT NULL tak diisi). Variabel `winnerCount`, `pool` tidak dipakai (lint:295) |
+| Donasi (/donasi) | src/handlers/donasi/donasi.js:55,60,65 | API/DB (Trakteer) | P3 | unverified | Terdaftar DUA kali: src/bot.js:53 dan server.js:111, handler dobel; `totalAmount`/`totalCount` tidak dipakai |
+| Cari tag (/caritagar, /tag) | src/commands/search.js:15 | DB | P3 | unverified | |
+| /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
+| Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js:52-200 (dipasang start.js:62) | DB, config | P2 | broken | tabel `user_bans`, `action_rate_limits` belum ada; kolom `users.confession_count`, `is_cofounder` belum ada. Tombol referral: `configService` tidak di-import (admin.js:164,166,189,191, no-undef) -> ReferenceError saat diklik |
+| Admin: toggle referral | src/commands/admin.js:34 | config | P3 | dead | `handleAdminReferralToggle` diimpor tapi tidak dipakai |
+| Referral rewards | src/services/referral.service.js | DB | P2 | dead | tabel `referral_rewards`, `referral_payouts` belum ada; kolom `users.referrer_id`, `is_cofounder` belum ada. Pemanggilan di register.js:122 dikomentari; ada test `tests/services/referral.service.test.js` |
+| Panel admin web (login, user, confession, report, chat, donasi, statistik, settings, suspend/activate) | src/routes/admin.js:54-208 | DB, EJS, bcrypt, session | P3 | unverified | halaman user/statistik ikut terdampak kolom `users.confession_count` dan tabel `dagetan` (kolom `status` ada, aman). `ejs` dilaporkan knip tidak terpakai langsung (dipakai via view engine) |
+| Middleware admin/ban/membership/private-chat | src/middleware/*.js | DB | P2 | unverified | |
+| `src/utils/keyboard.js` | src/utils/keyboard.js | - | P3 | dead | knip: file tidak dipakai |
+| `test.js` (root) | test.js | - | P3 | dead | knip: file tidak dipakai, bukan test vitest |
+| `src/commands/database.js` | src/commands/database.js | DB | P3 | unverified | Banyak export tak terpakai (`dbCreateDaget`, `dbGetDagetById`, dll.; knip 59 unused exports) |
+| Format teks (formatters) | src/utils/formatters.js:121 | murni logika | P3 | broken | lint error no-useless-escape `\[` (kosmetik) |
+| Start: blok kosong | src/commands/start.js:140 | - | P3 | broken | lint error no-empty (menelan error diam-diam) |
+
+## Temuan lintas fitur
+- lint.txt: 112 masalah (18 error), sebagian besar di salinan `.claude/worktrees/` (harus dikecualikan di eslint/knip).
+- `supertest` devDependency tidak dipakai; tests/features kosong, tes hanya ada untuk repo/service.
+- `src/jobs/subscription-cleanup.js` diimpor di worktree tapi tidak ada di `src/` (unresolved import `../services/logger.js` hanya di worktree).
+- Cakupan tes: confession, config, economy, referral; belum ada tes handler.
+
+## Perbandingan schema vs kode
+Sumber schema: `tests/schema.sql` (satu-satunya yang dimuat `applySchema()`; `migrations/*.sql` TIDAK dimuat). Tebakan untuk yang hilang ada di `tests/schema.missing.sql` (belum dimuat, belum diverifikasi; DB produksi mungkin sudah punya sebagian).
+
+| Tabel/Kolom | Dipakai di (file:baris) | Ada di schema? | Fitur terdampak |
+|---|---|---|---|
+| `user_bans` (tabel) | ban.repo.js:30,44,62,109 | Tidak | Middleware ban (semua update), ban/unban admin, statistik |
+| `action_rate_limits` (tabel) | confession.repo.js:82,94,107,115; user.repo.js getTopUsersByAction | Tidak | Menfess, hit me, show me, statistik admin |
+| `referral_rewards` (tabel) | config.repo.js:63,69 | Tidak (hanya dipakai test lama) | Referral, admin pengaturan referral |
+| `referral_payouts` (tabel) | user.repo.js:186; payment.js:101 | Tidak (hanya dipakai test lama) | Referral, webhook pembayaran |
+| `ad_view_tokens`, `ad_view_history` (tabel) | watchAd.js:43,74; adWebhook.js:30,50,59 | Hanya di migrations/001 | Tonton iklan, webhook iklan |
+| `users.confession_count` | user.repo.js:22,42,52; confession.repo.js:22 | Tidak | Menfess, profil, daftar user admin |
+| `users.referrer_id` | register.js:112; user.repo.js:9; payment.js:112 | Tidak | Registrasi, referral, profil |
+| `users.is_cofounder` | user.repo.js getCoFounders/setUserCoFounderStatus | Tidak | Co-founder admin, referral |
+| `users.free_menfess_balance` | user.repo.js:9; adWebhook.js | Hanya di migrations/001 | Profil, tonton iklan |
+| `confessions.status` | confession.repo.js:16,39,48,55,71,126 | Tidak | Menfess (publish/failed), statistik |
+| `dagetan.title/ranks/created_by/drawn_at` | daget.repo.js:15,37 | Tidak (kolom lain berbeda) | Daget |
+| `daget_winners.telegram_id/username` | daget.repo.js:55 | Tidak (schema: winner_id, amount) | Daget |
+| `ranks`, `users.rank_id/rank_expires_at` | tidak dipakai query mana pun | Hanya di migrations/002 | Tidak ada (migrasi belum terhubung ke kode) |
+| tabel lain (users, confessions, chat_sessions, anonymous_messages, reveal_status, reports, bot_config, donations, rank_confession_limits, achievements, user_achievements, leaderboards, user_badges, user_wallets, coin_transactions) | repositories/* | Ya | - |
+
+Belum diperiksa: query di `src/handlers/*` dan `src/commands/*` (hanya repositories, services, routes, jobs, dan watchAd.js yang discan); `ChatRepo.getSessionStats` tidak dibaca.
+Catatan: `tests/repositories/economy*.test.js` memakai tabel `economy_wallets`/`economy_transactions` yang tidak dipakai kode (kode memakai `user_wallets`/`coin_transactions`), kemungkinan test usang.
+
+## Update schema test (applySchema)
+- `applySchema()` kini memuat `tests/schema.sql` lalu `tests/schema.missing.sql` (ALTER kolom diaktifkan; error kolom-sudah-ada diabaikan). Dijalankan otomatis lewat `tests/global-setup.js`. Diverifikasi: `tests/schema.test.js` lolos, termasuk dua kali berturut-turut.
+- Keputusan `dagetan`/`daget_winners`: kode dijadikan acuan, kolom lama (`message_id`, `creator_id`, `amount`, `winner_id`) dibuat NULLABLE. ASUMSI, cek DB produksi.
+- `referral_*.reward_amount` memakai DOUBLE (bukan DECIMAL) karena mysql2 mengembalikan DECIMAL sebagai string dan test config mengharapkan angka.
+- Status `broken` karena tabel/kolom hilang di tabel utama di atas berlaku untuk schema lama; di test DB kini sudah tersedia, jadi perlu diverifikasi ulang per fitur (tetap `broken` sampai ada test yang lolos).
+- Test lama masih gagal (21 dari 37), bukan karena schema:
+  - `tests/repositories/economy.repo.test.js` (9) dan `tests/services/referral.service.test.js` (5): memakai tabel `economy_wallets`/`economy_transactions` yang tidak dipakai kode (kode: `user_wallets`/`coin_transactions`). Test usang.
+  - `tests/repositories/confession.repo.test.js` (7): `INSERT INTO users (..., rank)` tanpa backtick; `rank` kata cadangan di MySQL 8. Perbaikan di test (belum dilakukan, test lama tidak diubah).
+- Coverage awal (`npm run test:cov`): ~7% lines.
+
+## Perbaikan test lama
+- `economy.repo.test.js`, `referral.service.test.js`: tabel `economy_*` diganti `user_wallets`/`coin_transactions`. `confession.repo.test.js`, `economy.repo.test.js`: kolom `rank` diberi backtick.
+- `schema.missing.sql`: `user_wallets.balance` dan `coin_transactions.amount` jadi DOUBLE (referral memberi reward pecahan; ASUMSI, cek produksi).
+- Hasil: 19 test lolos, 2 gagal, keduanya BUG KODE (bukan test): `getUserById` (src/repositories/user.repo.js:9) tidak memilih kolom `is_cofounder`, sehingga `referral.service.js:51,67` tidak pernah mendeteksi co-founder -> bonus co-founder tidak pernah diberikan. Fitur Referral: status tetap `dead`+`broken`. Test: `referral.service.test.js` "co-founder bonus" dan "record all payouts".
+
+## Fix getUserById (is_cofounder)
+- `src/repositories/user.repo.js:9`: ditambah `u.is_cofounder` ke SELECT. `referral.service.test.js`: 5/5 lolos. Fitur Referral kini berfungsi di level repo/service, tapi tetap `dead` karena pemanggilan di register.js:122 masih dikomentari.
+- Konsistensi: `is_cofounder` ada di users (schema.missing.sql ALTER) dan dipakai getCoFounders/setUserCoFounderStatus. `getUserFullProfile`, `getUsersPaginated`, dll. tidak memilih `is_cofounder`/`referrer_id`, tapi tidak dipakai referral.
+- Koreksi: perbaikan backtick `rank` saya sebelumnya merusak sintaks di 2 file test (backtick dalam template literal); kini di-escape. Klaim "19 lolos" sebelumnya tidak akurat.
+- Suite penuh: 30 lolos, 7 gagal (test lama vs kode, bukan terkait fix ini):
+  - confession.repo.test.js: `saveConfession` tidak ada (kode: nama fungsi lain); `created_at` tidak ada di `action_rate_limits` (kolom kode: `sent_at`).
+  - economy.repo.test.js: FK `user_wallets` -> users gagal untuk user yang tidak ada; ekspektasi `type`/`amount` tidak cocok dengan kode ('purchase' vs 'income').
+
+## Verifikasi: kirim menfess
+Test: `tests/features/confess.test.js` (36 test, alur lewat `confessCommand` + `createBanMiddleware` asli, MySQL test, Telegram di-stub) dan `tests/repositories/confession.repo.test.js` (14 test, ditulis ulang dari `confession.repo.js`; test lama dibuang). Hasil: 50/50 lolos (percobaan perbaikan ke-1 dari 3: dua kegagalan awal adalah kesalahan harness, bukan kode).
+Tercakup: happy path + isi DB (confessions, users.confession_count, action_rate_limits.sent_at, leaderboards), urutan kirim grup -> channel -> edit tombol, belum terdaftar, bukan chat pribadi, /cancel, input 4000/4001/emoji/Markdown/hashtag/kosong, rate limit (jendela, per user, per action_type, cek ulang saat teks), kirim berturut-turut, saldo gratis, gagal kirim ke channel, ban permanen/sementara/kedaluwarsa/unban/admin.
+Tidak tercakup: `/menfess`, middleware maintenance & badge, `showme`/`report`/`hitme` setelah menfess terbit, Telegram asli.
+Perubahan harness: `helpers/bot.js` kini menyalin payload (structuredClone) saat panggilan dicatat; `helpers/db.js`: `resetDb([tabel])` opsional (dan memakai satu koneksi untuk FOREIGN_KEY_CHECKS), `seedUser()`. Tidak ada perubahan di `src/`.
+
+### Pertanyaan terbuka: kirim menfess
+Test bertanda [KARAKTERISASI] hanya merekam perilaku sekarang; saya tidak memutuskan mana yang benar.
+1. **Batas per rank diabaikan.** `getRateLimitConfig` memakai `user.max_count || 1`, tetapi `getUserById` (user.repo.js:9) tidak memilih `max_count` (hanya `getUserFullProfile` yang join `rank_confession_limits`). Akibatnya semua rank dibatasi 1 menfess/8 jam. Apakah seharusnya memakai `rank_confession_limits.max_count`?
+2. **Suspend cepat admin tidak berlaku.** `banUser` / route web `/admin/users/:id/suspend` hanya set `users.is_active=0`, sedangkan ban middleware hanya membaca `user_bans`; `getActiveBan` bahkan mengembalikan `is_active=1` bila tidak ada ban aktif. User tersuspend tetap bisa menfess. Sumber kebenaran: `user_bans` atau `users.is_active`?
+3. **Isi kosong lolos.** Teks hanya hashtag/spasi/kosong tersimpan `published` dengan `message_text=''` dan dikirim ke channel. Perlu ditolak?
+4. **Hashtag ke-4 dst. hilang diam-diam:** tag disimpan maks 3, tetapi semua `#kata` dibuang dari isi. Disengaja?
+5. **Menfess gratis gagal kirim:** saldo sudah dikurangi sebelum kirim dan tidak dikembalikan (status `failed`). Perlu refund?
+6. **Escape Markdown tidak cocok parse mode:** `formatConfessionMessage` memakai `escMd` gaya MarkdownV2 (escape `. ! - ( )` dst.) tetapi dikirim `parse_mode: 'Markdown'` (legacy). Mungkin tampil backslash literal di Telegram. Perlu dicek di Telegram asli; belum bisa diverifikasi dengan stub.
+7. **Batas 4000 karakter vs batas Telegram 4096:** pesan 4000 karakter + header menjadi >4096, jadi kirim ke channel akan ditolak Telegram (menfess `failed`, user dapat pesan error umum). Batas mana yang benar?
+Catatan kecil: penolakan >4000 karakter menghabiskan sesi (user harus menekan tombol lagi); `saveCommentData` di comment.js hanya stub (log saja).
+
+## Keputusan menfess (menggantikan "Pertanyaan terbuka: kirim menfess")
+Semua item lolos pada percobaan ke-1. `confess.test.js` + `confession.repo.test.js`: 63/63. Suite penuh: 90 lolos, 3 gagal (semua `economy.repo.test.js`, lama dan tidak terkait; lihat di bawah). Status menfess: verified (item 6 dites manual oleh pemilik).
+1. **Batas per rank:** `getUserById` (user.repo.js) kini LEFT JOIN `rank_confession_limits` dan memilih `max_count`; rank dengan max_count=3 bisa kirim 3x. Tanpa baris rank: default 1.
+2. **Suspend (opsi A):** `banUser`/`unbanUser` (ban.repo.js) kini memakai `createBan`(permanent, "admin suspend")/`removeBan` -> menulis/menutup `user_bans` + cache `users.is_active`. Berlaku juga untuk panel bot (`handleAdminDoBan/DoUnban`). Route web `/admin/users/:id/suspend` dan `/activate` sebelumnya stub kosong; kini diimplementasikan (validasi id numerik, redirect `/admin/users`, `banned_by` null karena admin web bukan akun Telegram). `getActiveBan` dan broadcast 403 tidak diubah; ban middleware tetap hanya membaca `user_bans`. User yang memblokir bot tetap bisa kirim.
+3. **Isi kosong / hanya hashtag/spasi:** ditolak "isi menfess tidak boleh kosong".
+4. **>3 hashtag:** ditolak "maksimal 3 hashtag".
+5. **Saldo gratis:** dipotong setelah `_sendConfession` sukses; gagal kirim -> saldo tidak berubah.
+7. **Batas isi dinamis:** `4096 - panjang(header+footer tag) - 100` (confession.handler.js `getMaxBodyLength`), dihitung dari isi tanpa hashtag. Dites tepat di batas dan +1 (juga dengan hashtag). Catatan: panjang dihitung dari teks mentah, bukan teks setelah escape Markdown (terkait #6).
+Penolakan 3/4/7 tetap menghabiskan sesi menulis (user menekan tombol lagi), sama seperti perilaku lama.
+
+### P3: tampilan admin menyesatkan
+`users.is_active=0` ditampilkan sebagai "Banned"/"Inactive" (admin-users.js:47,80,99,232; profile.js:47; hitungan "banned" di admin-broadcast.js:46-47,254-256), padahal 0 juga ditulis broadcast saat user memblokir bot (admin-broadcast.js:272). Admin bisa mengira user yang memblokir bot sedang di-ban. Belum diubah.
+
+### Test lama masih gagal (3, di luar cakupan)
+`economy.repo.test.js`: FK `user_wallets` -> users untuk user yang tidak ada, dan ekspektasi `type`/`amount` ('income', 1) tidak cocok dengan kode ('purchase').
+
+## Perbaikan keamanan webhook (payment.js)
+**Kenapa dikomentari:** commit `78fc03d` (2026-06-26, "Loosen webhook validation for Trakteer") menonaktifkan sementara karena "menyesuaikan implementasi webhook Trakteer saat ini". Kode lama membaca `x-trakteer-token` / `authorization`; dugaan (inferensi): Trakteer tidak mengirim header itu sehingga semua webhook ditolak. Tidak ada catatan perbaikan lanjutan.
+**Sekarang:**
+- Header `X-Webhook-Token` (nama dari sumber pihak ketiga, BUKAN dokumentasi resmi Trakteer: **mohon konfirmasi di dashboard Trakteer > Integrasi > Webhook / dengan webhook uji**). Env: `TRAKTEER_WEBHOOK_SECRET` (sudah dipakai server.js:108). Header lain (`authorization`, `x-trakteer-token`) tidak lagi diterima.
+- Perbandingan `crypto.timingSafeEqual` atas hash SHA-256 (panjang sama). Secret kosong / header hilang / salah => 401 sebelum body diparse; secret tidak di-log. JSON rusak/body bukan objek => 400; error tak terduga => 500.
+- Idempotensi: donasi sudah idempoten (UNIQUE `donations.transaction_id`, `saveDonation` -> null saat duplikat). Rank: BELUM idempoten (notifikasi, referral terulang) -> kini klaim `transaction_id` di tabel baru `processed_payments` sebelum efek apa pun; klaim dilepas jika gagal sebelum rank diterapkan. Rank tanpa `transaction_id` diabaikan.
+- **Bug ditemukan & diperbaiki:** `UserRepo.updateUserRank` tidak ada (pembelian rank via webhook selalu error TypeError, ditelan try/catch). Ditambahkan di `user.repo.js`.
+- **PRODUKSI PERLU MIGRASI:** tabel `processed_payments` (`id` INT AI PK, `transaction_id` VARCHAR(255) NOT NULL UNIQUE, `type` VARCHAR(30) NOT NULL, `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP). Baru ada di `tests/schema.sql`; belum ada file di `migrations/`.
+- Catatan: efek rank belum atomik dengan klaim (crash di antara keduanya mengunci transaksi); rank tidak dicek ulang jika notifikasi Telegram gagal (klaim tetap, rank sudah diterapkan).
+- Top-up: tidak disentuh (lihat baris "Top-up koin via webhook", not-implemented).
+
+## Analisis economy (belum ada perubahan kode/test)
+Penulis ke `user_wallets`/`coin_transactions` hanya di `src/repositories/economy.repo.js`:
+| Operasi | Pemanggil | type | tanda amount |
+|---|---|---|---|
+| `addCoins` | referral.service.js:39 | `referral_bonus` | + |
+| `addCoins` | referral.service.js:85 | `cofounder_bonus` | + |
+| `spendCoins` | hitme.js:95 (Super Hit) | `spend_super_hit` | - (disimpan negatif) |
+| `spendCoins` | rank.js:88 (beli rank) | `spend_rank_purchase` | - |
+| `getWallet` | banyak | (tanpa baris transaksi) | INSERT wallet saldo 0 jika belum ada |
+Tidak ada tipe `purchase`/`income`/`expense`/`refund`/`admin_grant`/`spend_extend_chat` yang benar-benar dipakai; JSDoc economy.repo.js (baris 23, 60) menyebut tipe yang tidak sama dengan pemakaian nyata. Test lama mengharapkan `income`/`expense`: usang.
+**Ketidakkonsistenan / risiko (menunggu keputusan pemilik):**
+1. **Top-up tidak pernah mengkredit koin.** `/topup` membuat link Trakteer (`type=topup`, `item=koin_10|50|100`), tetapi webhook `payment.js` hanya mengenali `UPGRADE;...` (rank) atau donasi; `COIN_PACKAGES` (payment.js:10) tidak dipakai dan tidak ada `addCoins` di jalur payment. User yang bayar tidak mendapat koin. Belum bisa diverifikasi apakah Trakteer meneruskan `type/tid/item` ke webhook.
+2. ~~Verifikasi secret webhook dikomentari~~ DIPERBAIKI (lihat "Perbaikan keamanan webhook").
+3. ~~Beli rank dengan koin tidak atomik~~ DIPERBAIKI (lihat "Verifikasi economy").
+4. `addCoins`/`spendCoins` mengembalikan false saat error (mis. FK user tidak ada); pemanggil referral mengabaikan hasilnya.
+5. ~~Super Hit tidak refund~~ DIPERBAIKI (lihat "Verifikasi economy"). Sisa: `handleRankPurchase` (idempotensi webhook rank) sudah tercakup di payment.test.js.
+Dampak ke test: tipe/tanda transaksi di atas konsisten antar pemanggil (positif untuk masuk, negatif untuk keluar), jadi test repo bisa ditulis dari kode; yang butuh keputusan adalah poin 1-3.
+
+## Verifikasi economy (selesai)
+- `economy.repo.js`: `spendCoins` kini memakai `UPDATE ... SET balance = balance - ? WHERE user_id = ? AND balance >= ?` + cek `affectedRows` (saldo tak pernah negatif, aman untuk permintaan bersamaan). Baru: `spendCoinsAndRun` (potong + action dalam satu koneksi/transaksi; action gagal -> ROLLBACK, error dilempar), `purchaseRankWithCoins` (potong + `assignRank` atomik; `assignRank` kini menerima `connection` opsional), `refundCoins`.
+- `rank.js` memakai `purchaseRankWithCoins` (alur lama potong lalu assign terpisah dihapus).
+- Super Hit (hitme.js): sebelumnya TIDAK ada refund (processHitMeRequest menelan error/validasi gagal). Kini `processHitMeRequest` mengembalikan boolean; jika false/melempar, koin dikembalikan via tipe baru `refund_super_hit` (positif). Catatan: pesan "1 koin digunakan" sebelum proses dihapus; pesan sukses dari `createHitMeRequest` tetap. Batasan: Telegram tidak bisa di-rollback, jadi ini kompensasi (refund), bukan satu transaksi DB.
+- Schema test: `user_wallets.balance` dan `coin_transactions.amount` = DECIMAL(18,4) (schema.sql + schema.missing.sql). `getWallet` mengembalikan `balance` sebagai number (mysql2 memberi string untuk DECIMAL). **DB produksi butuh migrasi terpisah** (belum dijalankan, jangan ALTER dari test): `ALTER TABLE user_wallets MODIFY balance DECIMAL(18,4) NOT NULL DEFAULT 0; ALTER TABLE coin_transactions MODIFY amount DECIMAL(18,4) NOT NULL;` -- cek tipe produksi lebih dulu. Kolom `amount` transaksi yang dibaca langsung dari SQL tetap string; konversi hanya di `getWallet`.
+- Test: `tests/repositories/economy.repo.test.js` ditulis ulang (22 test: batas saldo, ditolak tanpa perubahan, assignRank gagal -> koin kembali, Promise.all hanya satu berhasil, Super Hit gagal -> refund, pecahan 0.5/0.4). `tests/repositories/economy.test.js` (usang, mengharapkan income/expense dan DROP semua tabel) DIHAPUS. Test Super Hit men-stub `ChatManager` karena tabel `anonymous_chats` belum ada di schema test.
+- Hasil: file economy 22/22 lulus; seluruh suite 8 file / 117 test lulus.

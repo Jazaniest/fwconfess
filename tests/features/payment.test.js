@@ -1,0 +1,209 @@
+// Webhook pembayaran Trakteer: verifikasi secret (fail closed), idempotensi, payload rusak.
+// DB MySQL test asli; Telegram di-stub (tanpa jaringan).
+import express from 'express';
+import request from 'supertest';
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import { createPaymentRouter } from '../../src/routes/payment.js';
+import { createTestBot } from '../helpers/bot.js';
+import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
+
+const SECRET = process.env.TRAKTEER_WEBHOOK_SECRET;
+const HEADER = 'X-Webhook-Token';
+const USER = 111111;
+const TABLES = ['users', 'donations', 'processed_payments', 'rank_confession_limits'];
+
+const q = async (sql, params = []) => (await db.query(sql, params))[0];
+
+function makeApp(secret = SECRET) {
+  const bot = createTestBot();
+  const app = express();
+  app.use('/payment', createPaymentRouter(bot, secret));
+  return { app, bot };
+}
+
+const donation = (over = {}) => ({
+  transaction_id: 'trx-don-1',
+  supporter_name: 'Budi',
+  supporter_message: 'semangat',
+  unit: 'Kopi',
+  quantity: 2,
+  price: 5000,
+  ...over,
+});
+
+const rankPayload = (over = {}) => ({
+  transaction_id: 'trx-rank-1',
+  supporter_message: `UPGRADE;vip;${USER}`,
+  price: 20000,
+  ...over,
+});
+
+describe('POST /payment/webhook', () => {
+  beforeEach(async () => {
+    await resetDb(TABLES);
+    await q("INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('vip', 10, 1, 20000)");
+    await seedUser({ telegram_id: USER, rank: 'member' });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterAll(async () => {
+    await closeDb();
+  });
+
+  describe('verifikasi secret', () => {
+    it('tanpa header ditolak 401 dan tidak memproses apa pun', async () => {
+      const { app, bot } = makeApp();
+      const res = await request(app).post('/payment/webhook').send(donation());
+      expect(res.status).toBe(401);
+      expect(await q('SELECT * FROM donations')).toHaveLength(0);
+      expect(bot.calls).toHaveLength(0);
+    });
+
+    it('secret salah ditolak 401', async () => {
+      const { app, bot } = makeApp();
+      const res = await request(app).post('/payment/webhook').set(HEADER, 'salah').send(donation());
+      expect(res.status).toBe(401);
+      expect(await q('SELECT * FROM donations')).toHaveLength(0);
+      expect(bot.calls).toHaveLength(0);
+    });
+
+    it('secret salah dengan panjang sama juga ditolak', async () => {
+      const { app } = makeApp();
+      const wrong = 'x'.repeat(SECRET.length);
+      const res = await request(app).post('/payment/webhook').set(HEADER, wrong).send(donation());
+      expect(res.status).toBe(401);
+    });
+
+    it('header lama (authorization / x-trakteer-token) tidak diterima', async () => {
+      const { app } = makeApp();
+      const res = await request(app)
+        .post('/payment/webhook')
+        .set('Authorization', SECRET)
+        .set('X-Trakteer-Token', SECRET)
+        .send(donation());
+      expect(res.status).toBe(401);
+    });
+
+    it('env secret kosong ditolak walau header kosong/sama (fail closed)', async () => {
+      const { app } = makeApp('');
+      for (const token of [undefined, '', 'apa-saja']) {
+        const req = request(app).post('/payment/webhook');
+        if (token !== undefined) req.set(HEADER, token);
+        const res = await req.send(donation());
+        expect(res.status).toBe(401);
+      }
+      expect(await q('SELECT * FROM donations')).toHaveLength(0);
+    });
+
+    it('secret tidak muncul di log', async () => {
+      const { app } = makeApp();
+      await request(app).post('/payment/webhook').set(HEADER, 'rahasia-salah-xyz').send(donation());
+      const logged = JSON.stringify([
+        ...console.log.mock.calls, ...console.warn.mock.calls, ...console.error.mock.calls,
+      ]);
+      expect(logged).not.toContain('rahasia-salah-xyz');
+      expect(logged).not.toContain(SECRET);
+    });
+
+    it('secret benar diproses (donasi)', async () => {
+      const { app, bot } = makeApp();
+      const res = await request(app).post('/payment/webhook').set(HEADER, SECRET).send(donation());
+      expect(res.status).toBe(200);
+      const rows = await q('SELECT * FROM donations');
+      expect(rows).toHaveLength(1);
+      expect(rows[0].total_amount).toBe(10000);
+      expect(bot.callsTo('sendMessage').length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('secret benar diproses (rank)', async () => {
+      const { app, bot } = makeApp();
+      const res = await request(app).post('/payment/webhook').set(HEADER, SECRET).send(rankPayload());
+      expect(res.status).toBe(200);
+      const [u] = await q('SELECT `rank` FROM users WHERE telegram_id = ?', [USER]);
+      expect(u.rank).toBe('vip');
+      expect(bot.callsTo('sendMessage').filter((c) => String(c.payload.chat_id) === String(USER))).toHaveLength(1);
+    });
+  });
+
+  describe('idempotensi', () => {
+    it('donasi yang sama dua kali hanya berefek sekali', async () => {
+      const { app, bot } = makeApp();
+      const send = () => request(app).post('/payment/webhook').set(HEADER, SECRET).send(donation());
+      expect((await send()).status).toBe(200);
+      const after1 = bot.callsTo('sendMessage').length;
+      expect((await send()).status).toBe(200);
+      expect(await q('SELECT * FROM donations')).toHaveLength(1);
+      expect(bot.callsTo('sendMessage')).toHaveLength(after1);
+    });
+
+    it('pembelian rank yang sama dua kali hanya berefek sekali', async () => {
+      const { app, bot } = makeApp();
+      const send = () => request(app).post('/payment/webhook').set(HEADER, SECRET).send(rankPayload());
+      expect((await send()).status).toBe(200);
+      // Simulasikan user turun rank; replay tidak boleh menaikkannya lagi.
+      await q("UPDATE users SET `rank` = 'member' WHERE telegram_id = ?", [USER]);
+      const notifs = () => bot.callsTo('sendMessage').filter((c) => String(c.payload.chat_id) === String(USER)).length;
+      expect(notifs()).toBe(1);
+      expect((await send()).status).toBe(200);
+      const [u] = await q('SELECT `rank` FROM users WHERE telegram_id = ?', [USER]);
+      expect(u.rank).toBe('member');
+      expect(notifs()).toBe(1);
+      expect(await q('SELECT * FROM processed_payments')).toHaveLength(1);
+    });
+
+    it('rank tanpa transaction_id diabaikan', async () => {
+      const { app } = makeApp();
+      const res = await request(app)
+        .post('/payment/webhook').set(HEADER, SECRET)
+        .send(rankPayload({ transaction_id: undefined }));
+      expect(res.status).toBe(200);
+      const [u] = await q('SELECT `rank` FROM users WHERE telegram_id = ?', [USER]);
+      expect(u.rank).toBe('member');
+    });
+
+    it('harga kurang tidak mengklaim transaksi dan tidak mengubah rank', async () => {
+      const { app } = makeApp();
+      await request(app).post('/payment/webhook').set(HEADER, SECRET).send(rankPayload({ price: 1 }));
+      const [u] = await q('SELECT `rank` FROM users WHERE telegram_id = ?', [USER]);
+      expect(u.rank).toBe('member');
+      expect(await q('SELECT * FROM processed_payments')).toHaveLength(0);
+    });
+  });
+
+  describe('payload rusak', () => {
+    it('JSON rusak => 400, server tidak crash', async () => {
+      const { app } = makeApp();
+      const res = await request(app)
+        .post('/payment/webhook').set(HEADER, SECRET)
+        .set('Content-Type', 'application/json').send('{bukan json');
+      expect(res.status).toBe(400);
+      const ok = await request(app).post('/payment/webhook').set(HEADER, SECRET).send(donation());
+      expect(ok.status).toBe(200);
+    });
+
+    it('body kosong / array / supporter_message bukan string tidak crash', async () => {
+      const { app } = makeApp();
+      const empty = await request(app).post('/payment/webhook').set(HEADER, SECRET);
+      expect(empty.status).toBe(400);
+      const arr = await request(app).post('/payment/webhook').set(HEADER, SECRET).send([1, 2]);
+      expect(arr.status).toBe(400);
+      const weird = await request(app)
+        .post('/payment/webhook').set(HEADER, SECRET)
+        .send({ supporter_message: { a: 1 }, transaction_id: 'x' });
+      expect(weird.status).toBe(200);
+      expect(await q('SELECT * FROM donations')).toHaveLength(0);
+    });
+
+    it('format UPGRADE salah tidak mengubah apa pun', async () => {
+      const { app } = makeApp();
+      const res = await request(app)
+        .post('/payment/webhook').set(HEADER, SECRET)
+        .send(rankPayload({ supporter_message: 'UPGRADE;vip' }));
+      expect(res.status).toBe(200);
+      const [u] = await q('SELECT `rank` FROM users WHERE telegram_id = ?', [USER]);
+      expect(u.rank).toBe('member');
+    });
+  });
+});

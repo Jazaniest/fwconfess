@@ -114,7 +114,6 @@ export class Database {
   static updateRankPrices   = ConfigRepo.updateRankPrices;
   static getAllReferralRewards = ConfigRepo.getAllReferralRewards;
   static updateReferralReward = ConfigRepo.updateReferralReward;
-  static getActiveRanks     = ConfigRepo.getActiveRanks;
   static saveDonation       = ConfigRepo.saveDonation;
   static getTotalDonations  = ConfigRepo.getTotalDonations;
   static getTopDonators     = ConfigRepo.getTopDonators;

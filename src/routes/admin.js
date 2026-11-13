@@ -6,6 +6,7 @@ import * as ConfessionRepo from '../repositories/confession.repo.js';
 import * as ReportRepo from '../repositories/report.repo.js';
 import * as ChatRepo from '../repositories/chat.repo.js';
 import * as ConfigRepo from '../repositories/config.repo.js';
+import * as BanRepo from '../repositories/ban.repo.js';
 import { configService } from '../services/config.service.js';
 
 const router = Router();
@@ -203,10 +204,26 @@ router.post('/settings', async (req, res) => {
 
 // ... (sisa POST routes)
 router.post('/users/:telegram_id/suspend', async (req, res) => {
-    // ...
+    const { telegram_id } = req.params;
+    if (!/^\d+$/.test(telegram_id)) return res.status(400).send('telegram_id tidak valid.');
+    try {
+        await BanRepo.banUser(telegram_id);
+        res.redirect('/admin/users');
+    } catch (error) {
+        console.error('Error suspending user:', error);
+        res.status(500).send('Gagal suspend user.');
+    }
 });
 router.post('/users/:telegram_id/activate', async (req, res) => {
-    // ...
+    const { telegram_id } = req.params;
+    if (!/^\d+$/.test(telegram_id)) return res.status(400).send('telegram_id tidak valid.');
+    try {
+        await BanRepo.unbanUser(telegram_id);
+        res.redirect('/admin/users');
+    } catch (error) {
+        console.error('Error activating user:', error);
+        res.status(500).send('Gagal mengaktifkan user.');
+    }
 });
 // ...etc
 

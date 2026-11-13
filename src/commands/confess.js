@@ -56,7 +56,7 @@ export default function confessCommand(bot, targetChannelId, chatManager) {
       // Pindahkan Rate limit check ke dalam handler, tapi kita bisa lakukan pre-check di sini
       // untuk memberikan feedback lebih cepat jika menfess gratis tidak tersedia.
       if (user.free_menfess_balance <= 0) {
-        const rlCfg = await getRateLimitConfig(userId);
+        const rlCfg = await getRateLimitConfig(user);
         const recentCount = await ConfessionRepo.countRecentConfessions(userId, rlCfg.windowMs);
         if (recentCount >= rlCfg.maxCount) {
            return ctx.reply('⏰ Kamu sudah mencapai batas maksimal mengirim menfess untuk rank kamu. Coba lagi nanti.');

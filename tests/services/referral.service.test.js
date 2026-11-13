@@ -7,8 +7,8 @@ describe('Referral Service', () => {
   beforeEach(async () => {
     // Bersihkan semua tabel yang relevan
     await db.query('DELETE FROM referral_payouts');
-    await db.query('DELETE FROM economy_wallets');
-    await db.query('DELETE FROM economy_transactions');
+    await db.query('DELETE FROM user_wallets');
+    await db.query('DELETE FROM coin_transactions');
     await db.query('DELETE FROM users');
     await db.query('DELETE FROM referral_rewards');
     await db.query('DELETE FROM bot_config WHERE `key` LIKE "feature_referral_enabled" OR `key` LIKE "referral_cofounder_reward"');

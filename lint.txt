@@ -1,0 +1,317 @@
+﻿
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\commands\admin.js
+   34:32  warning  'handleAdminReferralToggle' is defined but never used  no-unused-vars
+  226:23  error    'configService' is not defined                         no-undef
+  228:13  error    'configService' is not defined                         no-undef
+  251:21  error    'configService' is not defined                         no-undef
+  253:11  error    'configService' is not defined                         no-undef
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\commands\hitme.js
+  150:13  warning  'success' is assigned a value but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\commands\register.js
+  4:10  warning  'processReferralRewards' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\commands\search.js
+  1:10  warning  'Markup' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\commands\start.js
+  140:46  warning  'e' is defined but never used  no-unused-vars
+  140:49  error    Empty block statement          no-empty
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\commands\watchAd.js
+  6:10  warning  'Markup' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\admin\admin-broadcast.js
+   17:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+   58:13  warning  'Markup' is assigned a value but never used  no-unused-vars
+   78:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  102:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  143:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  208:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  240:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\admin\admin-settings.js
+  40:35  warning  'ctx' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\admin\admin-users.js
+   4:10  warning  'Markup' is defined but never used                                   no-unused-vars
+  45:20  warning  'i' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\chat\chat-manager.js
+  3:13  warning  'UserRepo' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\comment\comment.js
+    1:10  warning  'Database' is defined but never used                                          no-unused-vars
+   83:34  warning  'messageId' is defined but never used. Allowed unused args must match /^_/u   no-unused-vars
+   83:45  warning  'groupId' is defined but never used. Allowed unused args must match /^_/u     no-unused-vars
+   83:54  warning  'commentUrl' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  102:35  warning  'ctx' is defined but never used. Allowed unused args must match /^_/u         no-unused-vars
+  126:39  warning  'messageId' is defined but never used. Allowed unused args must match /^_/u   no-unused-vars
+  131:21  error    Unreachable code                                                              no-unreachable
+  142:34  warning  'messageId' is defined but never used. Allowed unused args must match /^_/u   no-unused-vars
+  148:21  error    Unreachable code                                                              no-unreachable
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\confession.handler.js
+  5:10  warning  'Database' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\daget.js
+   11:33  warning  'formatMySqlDateTime' is defined but never used   no-unused-vars
+  295:28  warning  'winnerCount' is assigned a value but never used  no-unused-vars
+  296:19  warning  'pool' is assigned a value but never used         no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\donasi\donasi.js
+  10:20  warning  'totalAmount' is assigned a value but never used  no-unused-vars
+  10:33  warning  'totalCount' is assigned a value but never used   no-unused-vars
+  68:20  warning  'totalAmount' is assigned a value but never used  no-unused-vars
+  68:33  warning  'totalCount' is assigned a value but never used   no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\report\report.js
+  17:44  warning  'targetChannelId' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\handlers\showme\showme.js
+  40:12  warning  'getActiveRequestForOwner' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\routes\admin.js
+   3:13  warning  'UserRepo' is defined but never used                                   no-unused-vars
+   4:13  warning  'ConfessionRepo' is defined but never used                             no-unused-vars
+   5:13  warning  'ReportRepo' is defined but never used                                 no-unused-vars
+   6:13  warning  'BanRepo' is defined but never used                                    no-unused-vars
+   7:13  warning  'ConfigRepo' is defined but never used                                 no-unused-vars
+   8:13  warning  'ChatRepo' is defined but never used                                   no-unused-vars
+   9:10  warning  'db' is defined but never used                                         no-unused-vars
+  10:10  warning  'configService' is defined but never used                              no-unused-vars
+  13:7   warning  'PER_PAGE' is assigned a value but never used                          no-unused-vars
+  95:29  warning  'req' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  95:34  warning  'res' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\routes\payment.js
+   5:13  warning  'LeaderboardRepo' is defined but never used                                      no-unused-vars
+   6:13  warning  'EconomyRepo' is defined but never used                                          no-unused-vars
+  10:7   warning  'COIN_PACKAGES' is assigned a value but never used                               no-unused-vars
+  16:42  warning  'webhookSecret' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\src\utils\formatters.js
+  121:19  error  Unnecessary escape character: \[  no-useless-escape
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\.claude\worktrees\wf_d376ee64-2d1-7\tests\features\rank.system.test.js
+   8:7   warning  'sleep' is assigned a value but never used  no-unused-vars
+  70:19  error    'EconomyRepo' is not defined                no-undef
+  79:19  error    'EconomyRepo' is not defined                no-undef
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\commands\admin.js
+   34:32  warning  'handleAdminReferralToggle' is defined but never used  no-unused-vars
+  164:23  error    'configService' is not defined                         no-undef
+  166:13  error    'configService' is not defined                         no-undef
+  189:21  error    'configService' is not defined                         no-undef
+  191:11  error    'configService' is not defined                         no-undef
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\commands\hitme.js
+  150:13  warning  'success' is assigned a value but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\commands\register.js
+  4:10  warning  'processReferralRewards' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\commands\search.js
+  1:10  warning  'Markup' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\commands\start.js
+  140:46  warning  'e' is defined but never used  no-unused-vars
+  140:49  error    Empty block statement          no-empty
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\commands\watchAd.js
+  6:10  warning  'Markup' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\admin\admin-broadcast.js
+   17:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+   58:13  warning  'Markup' is assigned a value but never used  no-unused-vars
+   78:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  102:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  143:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  208:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+  240:11  warning  'Markup' is assigned a value but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\admin\admin-settings.js
+  40:35  warning  'ctx' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\admin\admin-users.js
+   4:10  warning  'Markup' is defined but never used                                   no-unused-vars
+  45:20  warning  'i' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\chat\chat-manager.js
+  3:13  warning  'UserRepo' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\comment\comment.js
+    1:10  warning  'Database' is defined but never used                                          no-unused-vars
+   83:34  warning  'messageId' is defined but never used. Allowed unused args must match /^_/u   no-unused-vars
+   83:45  warning  'groupId' is defined but never used. Allowed unused args must match /^_/u     no-unused-vars
+   83:54  warning  'commentUrl' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  102:35  warning  'ctx' is defined but never used. Allowed unused args must match /^_/u         no-unused-vars
+  126:39  warning  'messageId' is defined but never used. Allowed unused args must match /^_/u   no-unused-vars
+  131:21  error    Unreachable code                                                              no-unreachable
+  142:34  warning  'messageId' is defined but never used. Allowed unused args must match /^_/u   no-unused-vars
+  148:21  error    Unreachable code                                                              no-unreachable
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\confession.handler.js
+  5:10  warning  'Database' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\daget.js
+   11:33  warning  'formatMySqlDateTime' is defined but never used   no-unused-vars
+  295:28  warning  'winnerCount' is assigned a value but never used  no-unused-vars
+  296:19  warning  'pool' is assigned a value but never used         no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\donasi\donasi.js
+  10:20  warning  'totalAmount' is assigned a value but never used  no-unused-vars
+  10:33  warning  'totalCount' is assigned a value but never used   no-unused-vars
+  68:20  warning  'totalAmount' is assigned a value but never used  no-unused-vars
+  68:33  warning  'totalCount' is assigned a value but never used   no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\profile.handler.js
+  6:13  warning  'RankLimitRepo' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\report\report.js
+  17:44  warning  'targetChannelId' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\handlers\showme\showme.js
+  40:12  warning  'getActiveRequestForOwner' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\repositories\confession.repo.js
+  6:10  warning  'getUserById' is defined but never used  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\routes\admin.js
+  205:51  warning  'req' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  205:56  warning  'res' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  208:52  warning  'req' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+  208:57  warning  'res' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\routes\payment.js
+   5:13  warning  'LeaderboardRepo' is defined but never used                                      no-unused-vars
+   6:13  warning  'EconomyRepo' is defined but never used                                          no-unused-vars
+  10:7   warning  'COIN_PACKAGES' is assigned a value but never used                               no-unused-vars
+  16:42  warning  'webhookSecret' is defined but never used. Allowed unused args must match /^_/u  no-unused-vars
+
+C:\Users\ASUS\OneDrive\Desktop\startup\fwb\FWB-CONFESS\src\utils\formatters.js
+  121:19  error  Unnecessary escape character: \[  no-useless-escape
+
+Γ£û 112 problems (18 errors, 94 warnings)
+
+
+--- HASIL KNIP ---
+
+Unused files (50)
+.claude/worktrees/wf_d376ee64-2d1-7/server.js                            
+.claude/worktrees/wf_d376ee64-2d1-7/src/bot.js                           
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/admin.js                
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/confess.js              
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/economy.js              
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/hitme.js                
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/leaderboard.js          
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/profile.js              
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/rank.js                 
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/register.js             
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/search.js               
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/start.js                
+.claude/worktrees/wf_d376ee64-2d1-7/src/commands/watchAd.js              
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/admin/admin-ban.js      
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/admin/admin-broadcast.js
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/admin/admin-rank-crud.js
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/admin/admin-reports.js  
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/admin/admin-settings.js 
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/admin/admin-stats.js    
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/admin/admin-users.js    
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/chat/chat-manager.js    
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/chat/request-manager.js 
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/chat/reveal-manager.js  
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/comment/comment.js      
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/confession.handler.js   
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/daget.js                
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/donasi/donasi.js        
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/profile.handler.js      
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/report/report.js        
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/showme/showme.js        
+.claude/worktrees/wf_d376ee64-2d1-7/src/handlers/start.handler.js        
+.claude/worktrees/wf_d376ee64-2d1-7/src/jobs/weekly-reset.js             
+.claude/worktrees/wf_d376ee64-2d1-7/src/middleware/admin-auth.js         
+.claude/worktrees/wf_d376ee64-2d1-7/src/middleware/badge-enforcer.js     
+.claude/worktrees/wf_d376ee64-2d1-7/src/middleware/ban.js                
+.claude/worktrees/wf_d376ee64-2d1-7/src/middleware/maintenance.js        
+.claude/worktrees/wf_d376ee64-2d1-7/src/middleware/membership.js         
+.claude/worktrees/wf_d376ee64-2d1-7/src/middleware/private-chat-only.js  
+.claude/worktrees/wf_d376ee64-2d1-7/src/repositories/achievement.repo.js 
+.claude/worktrees/wf_d376ee64-2d1-7/src/repositories/leaderboard.repo.js 
+.claude/worktrees/wf_d376ee64-2d1-7/src/routes/admin.js                  
+.claude/worktrees/wf_d376ee64-2d1-7/src/routes/adWebhook.js              
+.claude/worktrees/wf_d376ee64-2d1-7/src/routes/payment.js                
+.claude/worktrees/wf_d376ee64-2d1-7/src/services/config.service.js       
+.claude/worktrees/wf_d376ee64-2d1-7/src/utils/keyboard.js                
+.claude/worktrees/wf_d376ee64-2d1-7/test.js                              
+.claude/worktrees/wf_d376ee64-2d1-7/tests/setup.js                       
+src/utils/keyboard.js                                                    
+test.js                                                                  
+tests/setup.js                                                           
+Unused dependencies (1)
+ejs  package.json:22:6
+Unused devDependencies (1)
+supertest  package.json:34:6
+Unresolved imports (1)
+../services/logger.js  .claude/worktrees/wf_d376ee64-2d1-7/src/jobs/subscription-cleanup.js:1:24
+Unused exports (59)
+dbCreateDaget                                             ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:128:3
+dbGetDagetById                                            ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:129:3
+dbGetActiveDagetan                                        ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:130:3
+dbMarkDagetDrawn                                          ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:131:3
+dbMarkDagetCancelled                                      ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:132:3
+dbSaveDagetWinners                                        ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:133:3
+dbGetDagetWinners                                         ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:134:3
+dbGetEligibleUsers                                        ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/commands/database.js:135:3
+cleanupExpiredSubscriptions                     function  ΓÇªtrees/wf_d376ee64-2d1-7/src/jobs/subscription-cleanup.js:6:23
+createPendingConfession         ConfessionRepo  function  ΓÇªs/wf_d376ee64-2d1-7/src/repositories/confession.repo.js:10:23
+finalizeConfession              ConfessionRepo  function  ΓÇªs/wf_d376ee64-2d1-7/src/repositories/confession.repo.js:37:23
+failConfession                  ConfessionRepo  function  ΓÇªs/wf_d376ee64-2d1-7/src/repositories/confession.repo.js:44:23
+getActionLimitByRankId          ConfessionRepo  function  ΓÇª/wf_d376ee64-2d1-7/src/repositories/confession.repo.js:147:23
+getConfessionLimitByRankId      ConfessionRepo  function  ΓÇª/wf_d376ee64-2d1-7/src/repositories/confession.repo.js:167:23
+getEffectiveRankId              ConfessionRepo  function  ΓÇª/wf_d376ee64-2d1-7/src/repositories/confession.repo.js:171:23
+createRankLimit                 ConfigRepo      function  ΓÇªtrees/wf_d376ee64-2d1-7/src/repositories/config.repo.js:61:23
+deleteRankLimit                 ConfigRepo      function  ΓÇªtrees/wf_d376ee64-2d1-7/src/repositories/config.repo.js:69:23
+getTotalDonationCountByUserId   ConfigRepo      function  ΓÇªrees/wf_d376ee64-2d1-7/src/repositories/config.repo.js:152:23
+incrementFreeMenfessBalance     UserRepo        function  ΓÇªktrees/wf_d376ee64-2d1-7/src/repositories/user.repo.js:205:23
+decrementFreeMenfessBalance     UserRepo        function  ΓÇªktrees/wf_d376ee64-2d1-7/src/repositories/user.repo.js:212:23
+ALL_RANKS                                                 ΓÇªaude/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:8:14
+formatConfessionMessage                         function  ΓÇªude/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:18:17
+getGenderEmoji                                  function  ΓÇªude/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:48:17
+getRankEmoji                                    function  ΓÇªude/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:61:17
+renderMsg                                       function  ΓÇªude/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:83:17
+formatRupiah                                    function  ΓÇªude/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:93:17
+formatDate                                      function  ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:102:17
+escMd                                           function  ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:118:17
+ranksLabel                                      function  ΓÇªde/worktrees/wf_d376ee64-2d1-7/src/utils/formatters.js:125:17
+dbCreateDaget                                             src/commands/database.js:127:3                                
+dbGetDagetById                                            src/commands/database.js:128:3                                
+dbGetActiveDagetan                                        src/commands/database.js:129:3                                
+dbMarkDagetDrawn                                          src/commands/database.js:130:3                                
+dbMarkDagetCancelled                                      src/commands/database.js:131:3                                
+dbSaveDagetWinners                                        src/commands/database.js:132:3                                
+dbGetDagetWinners                                         src/commands/database.js:133:3                                
+dbGetEligibleUsers                                        src/commands/database.js:134:3                                
+showBanConfirmation                             function  src/handlers/admin/admin-ban.js:209:23                        
+showTempBanDurationMenu                         function  src/handlers/admin/admin-ban.js:240:23                        
+handleAdminBroadcastPreview                     function  src/handlers/admin/admin-broadcast.js:43:23                   
+handleAdminBroadcastAll                         function  src/handlers/admin/admin-broadcast.js:77:23                   
+handleAdminBcTargetAll                          function  src/handlers/admin/admin-broadcast.js:124:23                  
+handleAdminBcTargetActive                       function  src/handlers/admin/admin-broadcast.js:129:23                  
+handleAdminBcTargetBanned                       function  src/handlers/admin/admin-broadcast.js:134:23                  
+handleAdminBroadcastWrite                       function  src/handlers/admin/admin-broadcast.js:142:23                  
+handleAdminBcWriteAll                           function  src/handlers/admin/admin-broadcast.js:163:23                  
+handleAdminBcWriteActive                        function  src/handlers/admin/admin-broadcast.js:168:23                  
+handleAdminBcWriteBanned                        function  src/handlers/admin/admin-broadcast.js:173:23                  
+handleAdminBroadcastConfirmYes                  function  src/handlers/admin/admin-broadcast.js:232:23                  
+handleAdminBroadcastConfirmNo                   function  src/handlers/admin/admin-broadcast.js:319:23                  
+handleAdminRankToggleOne                        function  src/handlers/admin/admin-settings.js:344:23                   
+handleAdminRankSetLimit                         function  src/handlers/admin/admin-settings.js:360:23                   
+showSearchResults                               function  src/handlers/admin/admin-users.js:201:23                      
+validateDiscussionGroup                         function  src/handlers/comment/comment.js:194:23                        
+createThreadUrl                                 function  src/handlers/comment/comment.js:211:17                        
+pendingOriginEdit                                         src/handlers/profile.handler.js:11:10                         
+getTotalDonationCountByUserId   ConfigRepo      function  src/repositories/config.repo.js:126:23                        
+updateRankLimit                 RankLimitRepo   function  src/repositories/rank_confession_limits.repo.js:45:23         
+deleteRankLimit                 RankLimitRepo   function  src/repositories/rank_confession_limits.repo.js:58:23         

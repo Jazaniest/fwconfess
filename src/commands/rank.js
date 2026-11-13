@@ -2,6 +2,7 @@ import { Markup } from 'telegraf';
 import { db } from '../services/db.js';
 import * as EconomyRepo from '../repositories/economy.repo.js';
 import * as UserRepo from '../repositories/user.repo.js';
+import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
 import { configService } from '../services/config.service.js';
 
@@ -17,12 +18,22 @@ export default function rankCommand(bot) {
         }
         try {
             const userId = ctx.from.id;
-            const [user, ranks, wallet] = await Promise.all([UserRepo.getUserById(userId), getAvailableRanks(), EconomyRepo.getWallet(userId)]);
-            let message = `🏆 *Pusat Peningkatan Rank*\n\nRank kamu saat ini: *${user.rank || 'member'}*\nSaldo Koin: *${wallet.balance} 🪙*\n\nPilih rank di bawah untuk mendapatkan keuntungan lebih!\n\n`;
+            const [user, ranks, wallet] = await Promise.all([
+                UserRepo.getUserById(userId),
+                getAvailableRanks(),
+                EconomyRepo.getWallet(userId)
+            ]);
+
+            // Fallback for user without rank
+            const currentUserRank = user.rank || 'member';
+
+            let message = `🏆 *Pusat Peningkatan Rank*\n\nRank kamu saat ini: *${currentUserRank.charAt(0).toUpperCase() + currentUserRank.slice(1)}*\nSaldo Koin: *${wallet.balance} 🪙*\n\nPilih rank di bawah untuk mendapatkan keuntungan lebih!\n\n`;
+
             ranks.forEach(rank => {
                 message += `*${rank.rank.charAt(0).toUpperCase() + rank.rank.slice(1)}* - ${rank.max_count}x menfess\n`;
                 message += `Harga: ${rank.price_coins} 🪙 atau Rp ${rank.price_idr.toLocaleString('id-ID')}\n\n`;
             });
+
             const buttons = ranks.map(rank => {
                 const trakteerUrl = new URL(process.env.TRAKTEER_URL);
                 const quantity = rank.price_idr / 1000;
@@ -35,6 +46,7 @@ export default function rankCommand(bot) {
                     Markup.button.url(`Beli dgn Rp`, trakteerUrl.toString()),
                 ];
             });
+
             await ctx.reply(message, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: buttons } });
         } catch (error) {
             console.error('❌ Gagal menampilkan menu rank:', error);
@@ -49,22 +61,22 @@ export default function rankCommand(bot) {
         await showRankMenu(ctx);
     });
 
-    bot.action(/^buy_rank_coin_(\\d+)$/, privateChatOnly(), async (ctx) => {
-        const rankId = parseInt(ctx.match[1]);
+    bot.action(/^buy_rank_coin_(.+)$/, privateChatOnly(), async (ctx) => {
+        const rankName = ctx.match[1];
         const userId = ctx.from.id;
 
         try {
             await ctx.answerCbQuery(' memproses...');
 
-            const rank = await RankRepo.getRankById(rankId);
-            if (!rank) {
+            const rank = await RankLimitRepo.getRankLimitByName(rankName);
+            if (!rank || !rank.is_active) {
                 return ctx.reply('❌ Rank tidak valid atau sudah tidak tersedia.');
             }
 
             const wallet = await EconomyRepo.getWallet(userId);
             if (wallet.balance < rank.price_coins) {
                 return ctx.editMessageText(
-                    `⚠️ *Gagal Membeli Rank*\n\nKoin kamu tidak cukup untuk membeli rank *${rank.name}*.\n` +
+                    `⚠️ *Gagal Membeli Rank*\n\nKoin kamu tidak cukup untuk membeli rank *${rank.rank}*.\n` +
                     `Harga: ${rank.price_coins} 🪙\n` +
                     `Saldo kamu: ${wallet.balance} 🪙\n\n` +
                     `Silakan top up koin terlebih dahulu.`,
@@ -72,26 +84,18 @@ export default function rankCommand(bot) {
                 );
             }
 
-            // Spend coins
-            await EconomyRepo.spendCoins(userId, rank.price_coins);
+            // Potong koin + assign rank dalam satu transaksi (rollback jika gagal)
+            const spendResult = await EconomyRepo.purchaseRankWithCoins(userId, rank.rank, rank.price_coins);
 
-            // Assign rank
-            let expiresAt = null;
-            let successMessage = `🎉 *Upgrade Berhasil!*\n\nSelamat, rank kamu sekarang adalah *${rank.name}* (Permanen)!`;
-
-            if (rank.type === 'subscription') {
-                expiresAt = new Date(Date.now() + rank.duration_days * 24 * 60 * 60 * 1000);
-                const formattedDate = expiresAt.toLocaleString('id-ID', {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                });
-                successMessage = `🎉 *Upgrade Berhasil!*\n\nSelamat, kamu telah berlangganan rank *${rank.name}*!\nRank ini akan aktif hingga: *${formattedDate}*.`;
+            if (!spendResult) {
+                 return ctx.editMessageText(
+                    `⚠️ *Gagal Membeli Rank*\n\nTerjadi kesalahan saat memproses pembayaran koin. Saldo mungkin tidak cukup.`,
+                    { parse_mode: 'Markdown' }
+                );
             }
 
-            await UserRepo.assignRank({ userId, rankId, expiresAt });
+
+            const successMessage = `🎉 *Upgrade Berhasil!*\n\nSelamat, rank kamu sekarang adalah *${rank.rank}*!`;
 
             await ctx.editMessageText(successMessage, { parse_mode: 'Markdown' });
 

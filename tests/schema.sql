@@ -100,6 +100,13 @@ CREATE TABLE IF NOT EXISTS `donations` (
     INDEX (user_id)
 );
 
+CREATE TABLE IF NOT EXISTS `processed_payments` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `transaction_id` VARCHAR(255) NOT NULL UNIQUE,
+    `type` VARCHAR(30) NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS `rank_confession_limits` (
     `rank` VARCHAR(50) PRIMARY KEY,
     `max_count` INT,
@@ -153,7 +160,7 @@ CREATE TABLE IF NOT EXISTS user_badges (
 
 CREATE TABLE IF NOT EXISTS user_wallets (
     user_id BIGINT NOT NULL PRIMARY KEY,
-    balance INT DEFAULT 0 NOT NULL,
+    balance DECIMAL(18,4) DEFAULT 0 NOT NULL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
 );
@@ -162,7 +169,7 @@ CREATE TABLE IF NOT EXISTS coin_transactions (
     id VARCHAR(50) PRIMARY KEY,
     user_id BIGINT NOT NULL,
     type VARCHAR(50) NOT NULL,
-    amount INT NOT NULL,
+    amount DECIMAL(18,4) NOT NULL,
     description VARCHAR(255),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE

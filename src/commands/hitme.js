@@ -105,8 +105,24 @@ export default function hitMeCommand(bot) {
 
         // Jika berhasil, proses seperti Hit Me biasa tapi dengan prioritas
         const confessionAuthorId = parseInt(ctx.match[1]);
-        await ctx.reply(`✅ *Super Hit Terkirim!* (1 koin digunakan)\n\nPermintaan kamu telah diprioritaskan. Mohon tunggu balasan...`);
-        await processHitMeRequest(ctx, confessionAuthorId, hitterId, requestManager, true); // true untuk isSuperHit
+        let processed = false;
+        try {
+            processed = await processHitMeRequest(ctx, confessionAuthorId, hitterId, requestManager, true); // true untuk isSuperHit
+        } catch (e) {
+            console.error('Super hit processing threw:', e);
+        }
+
+        if (!processed) {
+            // Koin sudah dipotong tapi permintaan gagal -> kembalikan
+            const refunded = await EconomyRepo.refundCoins(
+                hitterId,
+                SUPER_HIT_COST,
+                'refund_super_hit',
+                `Refund Super Hit gagal untuk user ${ctx.match[1]}`
+            );
+            if (!refunded) console.error(`❌ REFUND SUPER HIT GAGAL: user ${hitterId}, ${SUPER_HIT_COST} koin`);
+            await ctx.reply('↩️ Super Hit gagal diproses. Koin kamu sudah dikembalikan.');
+        }
 
     } catch (error) {
         console.error('Error in super hit handler:', error);
@@ -129,10 +145,11 @@ export default function hitMeCommand(bot) {
         const keyboard = validationResult.keyboard;
 
         if (ctx.chat.type === 'private') {
-          return ctx.reply(message, keyboard || {});
+          await ctx.reply(message, keyboard || {});
         } else {
-          return await ctx.telegram.sendMessage(hitterId, message, keyboard || {});
+          await ctx.telegram.sendMessage(hitterId, message, keyboard || {});
         }
+        return false;
       }
 
       // Lacak untuk papan peringkat
@@ -155,6 +172,8 @@ export default function hitMeCommand(bot) {
         isSuperHit
       );
 
+      return success === true;
+
     } catch (error) {
       console.error('Error processing hit me request:', error);
       const errorMessage = '❌ Terjadi kesalahan. Silakan coba lagi nanti.';
@@ -164,6 +183,7 @@ export default function hitMeCommand(bot) {
       } else {
         await ctx.telegram.sendMessage(hitterId, errorMessage);
       }
+      return false;
     }
   }
 

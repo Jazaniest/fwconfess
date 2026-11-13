@@ -14,7 +14,6 @@ import { badgeEnforcer } from './middleware/badge-enforcer.js';
 import leaderboardCommand from './commands/leaderboard.js';
 import schedule from 'node-schedule';
 import { runWeeklyReset } from './jobs/weekly-reset.js';
-import { handleExpiredSubscriptions } from './jobs/subscription-cleanup.js';
 import searchCommand from './commands/search.js';
 import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
@@ -69,7 +68,7 @@ export async function startBot() {
     }
 
     // 2. Proses confession
-    if (confess.isUserPending && confess.isUserPending(ctx.from.id)) {
+    if (confess.isUserPending(ctx)) {
       return confess.handleConfessText(ctx, next);
     }
 
@@ -133,15 +132,9 @@ export async function startBot() {
   });
   console.log('🗓️ Job reset mingguan telah dijadwalkan setiap Senin pukul 00:01.');
 
-  // Jadwalkan pembersihan langganan yang kedaluwarsa
-  schedule.scheduleJob('0 1 * * *', () => {
-    console.log('⏰ Menjalankan job pembersihan langganan...');
-    handleExpiredSubscriptions(bot);
-  });
-  console.log('🗓️ Job pembersihan langganan telah dijadwalkan setiap hari pukul 01:00.');
 
   // [BARU] Jadwalkan pembersihan sesi chat dan request
-  schedule.scheduleJob('*/5 * * * *', async () => {
+  schedule.scheduleJob('*/60 * * * *', async () => {
       console.log('⏰ Menjalankan job pembersihan sesi chat dan request...');
       try {
         await ChatManager.cleanupInactiveSessions();
@@ -150,7 +143,7 @@ export async function startBot() {
         console.error("Gagal menjalankan cleanup job:", e);
       }
   });
-  console.log('🗓️ Job pembersihan sesi & request telah dijadwalkan setiap 5 menit.');
+  console.log('🗓️ Job pembersihan sesi & request telah dijadwalkan setiap 60 menit.');
 
 
   // Graceful shutdown

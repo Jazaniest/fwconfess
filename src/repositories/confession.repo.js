@@ -82,7 +82,7 @@ export async function countRecentActions(telegramId, actionType, windowMs = 8 * 
     `SELECT COUNT(*) AS total FROM \`action_rate_limits\`
       WHERE \`telegram_id\` = ?
         AND \`action_type\` = ?
-        AND \`sent_at\` > DATE_SUB(NOW(), INTERVAL ? SECOND)\``,
+        AND \`sent_at\` > DATE_SUB(NOW(), INTERVAL ? SECOND)`,
     [telegramId, actionType, windowSec]
   );
   return total;
@@ -96,7 +96,7 @@ export async function getOldestActionTime(telegramId, actionType, windowMs = 8 *
         AND \`action_type\` = ?
         AND \`sent_at\` > DATE_SUB(NOW(), INTERVAL ? SECOND)
       ORDER BY \`sent_at\` ASC
-      LIMIT 1\``,
+      LIMIT 1`,
     [telegramId, actionType, windowSec]
   );
   return row ? new Date(row.sent_at) : new Date();
@@ -113,7 +113,7 @@ export async function cleanupOldRateLimits(windowMs = 8 * 60 * 60 * 1000) {
   const windowSec = Math.floor(windowMs / 1000);
   const [result] = await db.query(
     `DELETE FROM \`action_rate_limits\`
-      WHERE \`sent_at\` < DATE_SUB(NOW(), INTERVAL ? SECOND)\``,
+      WHERE \`sent_at\` < DATE_SUB(NOW(), INTERVAL ? SECOND)`,
     [windowSec]
   );
   return result.affectedRows;
@@ -142,33 +142,3 @@ export async function recordConfessionSent(telegramId) {
   return recordActionSent(telegramId, 'confess');
 }
 
-// ─── Rank / action limit ─────────────────────────────────────────────────────
-
-export async function getActionLimitByRankId(rankId, actionType) {
-  const colMap = {
-    confess: 'max_count',
-    hitme: 'hitme_max_count',
-    showme: 'showme_max_count',
-  };
-  const col = colMap[actionType] || 'max_count';
-  // Fallback to rank_id 1 (default rank) if specific limit not found
-  const [rows] = await db.query(
-    `SELECT \`${col}\` AS max_count
-     FROM \`rank_confession_limits\`
-     WHERE \`rank_id\` = ?
-     UNION ALL
-     SELECT \`${col}\` FROM \`rank_confession_limits\` WHERE \`rank_id\` = 1
-     LIMIT 1\``,
-    [rankId]
-  );
-  return rows[0] ? rows[0].max_count : 1;
-}
-
-export async function getConfessionLimitByRankId(rankId) {
-  return getActionLimitByRankId(rankId, 'confess');
-}
-
-export async function getEffectiveRankId(telegramId) {
-  const user = await getUserById(telegramId);
-  return user?.rank_id || 1; // Fallback to rank_id 1 (default rank)
-}

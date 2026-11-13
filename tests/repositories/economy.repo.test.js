@@ -1,99 +1,234 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { db } from '../../src/services/db.js';
+// Economy: tipe transaksi nyata = referral_bonus, cofounder_bonus (+), spend_super_hit,
+// spend_rank_purchase (disimpan negatif). Saldo DECIMAL(18,4), repo mengembalikan number.
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import * as EconomyRepo from '../../src/repositories/economy.repo.js';
+import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
+import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { callbackQuery } from '../helpers/updates.js';
+import hitMeCommand from '../../src/commands/hitme.js';
 
-// Fungsi helper untuk seeding data pengguna
-async function seedTestUsers() {
-  await db.query(`
-    INSERT INTO users (telegram_id, username, rank) VALUES
-    (1001, 'user_a', 'member'),
-    (1002, 'user_b', 'vip'),
-    (2001, 'user_c', 'member')
-    ON DUPLICATE KEY UPDATE username=VALUES(username);
-  `);
-}
+// Suntikkan kegagalan assignRank tanpa mengubah perilaku normal.
+const injected = vi.hoisted(() => ({ failAssignRank: false }));
+vi.mock('../../src/repositories/user.repo.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    assignRank: (args, connection) => {
+      if (injected.failAssignRank) throw new Error('assignRank gagal (disuntik test)');
+      return actual.assignRank(args, connection);
+    },
+  };
+});
 
-describe('Economy Repository', () => {
-  beforeEach(async () => {
-    // Bersihkan dan seed ulang data sebelum setiap tes
-    await db.query('DELETE FROM economy_transactions');
-    await db.query('DELETE FROM economy_wallets');
-    await db.query('DELETE FROM users');
-    await seedTestUsers();
+// Tabel sesi chat (anonymous_chats) belum ada di schema test (lihat STATUS.md); stub ChatManager
+// supaya yang diuji hanya alur koin Super Hit.
+vi.mock('../../src/handlers/chat/chat-manager.js', () => ({
+  ChatManager: class {
+    isUserInChat() { return false; }
+    async syncSessionsWithDatabase() {}
+  },
+}));
+
+const U = 111111;
+const TABLES = ['users', 'user_wallets', 'coin_transactions'];
+
+const q = async (sql, params = []) => (await db.query(sql, params))[0];
+const balanceOf = async (id = U) => {
+  const rows = await q('SELECT balance FROM user_wallets WHERE user_id = ?', [id]);
+  return rows.length ? Number(rows[0].balance) : null;
+};
+const txs = (type) => q('SELECT * FROM coin_transactions WHERE type = ? ORDER BY created_at', [type]);
+const rankOf = async (id = U) => (await q('SELECT `rank` FROM users WHERE telegram_id = ?', [id]))[0].rank;
+
+beforeEach(async () => {
+  injected.failAssignRank = false;
+  await resetDb(TABLES);
+  await seedUser({ telegram_id: U });
+});
+
+afterAll(async () => {
+  await closeDb();
+});
+
+describe('getWallet', () => {
+  it('membuat dompet saldo 0 jika belum ada, balance bertipe number', async () => {
+    const w = await EconomyRepo.getWallet(U);
+    expect(w.balance).toBe(0);
+    expect(await balanceOf()).toBe(0);
   });
 
-  describe('getWallet()', () => {
-    it('should return a new wallet with 0 balance for a new user', async () => {
-      const wallet = await EconomyRepo.getWallet(123456); // User ID yang belum ada walletnya
-      expect(wallet).not.toBeNull();
-      expect(wallet.balance).toBe(0);
-    });
+  it('balance dari DECIMAL dikembalikan sebagai number, bukan string', async () => {
+    await EconomyRepo.addCoins(U, 0.5, 'referral_bonus', 'x');
+    const w = await EconomyRepo.getWallet(U);
+    expect(typeof w.balance).toBe('number');
+    expect(w.balance).toBe(0.5);
+  });
+});
 
-    it('should return an existing wallet', async () => {
-      // Buat wallet dulu
-      await EconomyRepo.addCoins(1001, 50, 'test', 'Initial balance');
-      const wallet = await EconomyRepo.getWallet(1001);
-      expect(wallet.balance).toBe(50);
-    });
+describe('addCoins', () => {
+  it.each(['referral_bonus', 'cofounder_bonus'])('menambah saldo & mencatat transaksi positif (%s)', async (type) => {
+    expect(await EconomyRepo.addCoins(U, 3, type, 'bonus')).toBe(true);
+    expect(await balanceOf()).toBe(3);
+    const rows = await txs(type);
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].amount)).toBe(3);
   });
 
-  describe('addCoins()', () => {
-    it('should add coins to a new wallet', async () => {
-      const success = await EconomyRepo.addCoins(2001, 100, 'test', 'Add to new');
-      expect(success).toBe(true);
-      const wallet = await EconomyRepo.getWallet(2001);
-      expect(wallet.balance).toBe(100);
-    });
-
-    it('should add coins to an existing wallet', async () => {
-      await EconomyRepo.addCoins(1001, 50, 'test', 'Initial');
-      const success = await EconomyRepo.addCoins(1001, 75, 'test', 'Add more');
-      expect(success).toBe(true);
-      const wallet = await EconomyRepo.getWallet(1001);
-      expect(wallet.balance).toBe(125);
-    });
-
-    it('should record a transaction', async () => {
-      await EconomyRepo.addCoins(1001, 100, 'purchase', 'Test purchase');
-      const [transactions] = await db.query('SELECT * FROM economy_transactions WHERE user_id = ?', [1001]);
-      expect(transactions.length).toBe(1);
-      expect(transactions[0].amount).toBe(100);
-      expect(transactions[0].type).toBe('income');
-      expect(transactions[0].reason).toBe('purchase');
-    });
+  it('menolak amount <= 0', async () => {
+    expect(await EconomyRepo.addCoins(U, 0, 'referral_bonus', 'x')).toBe(false);
+    expect(await EconomyRepo.addCoins(U, -1, 'referral_bonus', 'x')).toBe(false);
+    expect(await q('SELECT * FROM coin_transactions')).toHaveLength(0);
   });
 
-  describe('spendCoins()', () => {
-    beforeEach(async () => {
-      await EconomyRepo.addCoins(1001, 200, 'test', 'Setup for spending');
-    });
+  it('user tidak ada (FK) -> false, tanpa data tersisa', async () => {
+    expect(await EconomyRepo.addCoins(424242, 1, 'referral_bonus', 'x')).toBe(false);
+    expect(await q('SELECT * FROM user_wallets WHERE user_id = 424242')).toHaveLength(0);
+    expect(await q('SELECT * FROM coin_transactions')).toHaveLength(0);
+  });
+});
 
-    it('should return false if balance is insufficient', async () => {
-      const success = await EconomyRepo.spendCoins(1001, 250, 'test', 'Too expensive');
-      expect(success).toBe(false);
-      const wallet = await EconomyRepo.getWallet(1001);
-      expect(wallet.balance).toBe(200); // Saldo tidak berubah
-    });
+describe('spendCoins', () => {
+  it('saldo tepat di batas: berhasil, saldo jadi 0, transaksi negatif', async () => {
+    await EconomyRepo.addCoins(U, 5, 'referral_bonus', 'seed');
+    expect(await EconomyRepo.spendCoins(U, 5, 'spend_super_hit', 'Super Hit')).toBe(true);
+    expect(await balanceOf()).toBe(0);
+    const rows = await txs('spend_super_hit');
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].amount)).toBe(-5);
+  });
 
-    it('should return true and decrease balance if funds are sufficient', async () => {
-      const success = await EconomyRepo.spendCoins(1001, 75, 'test', 'Affordable');
-      expect(success).toBe(true);
-      const wallet = await EconomyRepo.getWallet(1001);
-      expect(wallet.balance).toBe(125);
-    });
+  it('saldo kurang: ditolak, saldo & transaksi tidak berubah', async () => {
+    await EconomyRepo.addCoins(U, 4, 'referral_bonus', 'seed');
+    expect(await EconomyRepo.spendCoins(U, 5, 'spend_super_hit', 'Super Hit')).toBe(false);
+    expect(await balanceOf()).toBe(4);
+    expect(await txs('spend_super_hit')).toHaveLength(0);
+    expect(await q('SELECT * FROM coin_transactions')).toHaveLength(1); // hanya seed
+  });
 
-    it('should record a transaction on successful spend', async () => {
-      await EconomyRepo.spendCoins(1001, 75, 'spend_item', 'Test spend');
-      const [transactions] = await db.query('SELECT * FROM economy_transactions WHERE user_id = ? AND type = ?', [1001, 'expense']);
-      expect(transactions.length).toBe(1);
-      expect(transactions[0].amount).toBe(-75);
-      expect(transactions[0].reason).toBe('spend_item');
-    });
+  it('dompet belum ada: ditolak, tidak membuat data', async () => {
+    expect(await EconomyRepo.spendCoins(U, 1, 'spend_super_hit', 'x')).toBe(false);
+    expect(await q('SELECT * FROM coin_transactions')).toHaveLength(0);
+  });
 
-    it('should not record a transaction on failed spend', async () => {
-      await EconomyRepo.spendCoins(1001, 300, 'test', 'Fail spend');
-      const [transactions] = await db.query('SELECT * FROM economy_transactions WHERE user_id = ? AND type = ?', [1001, 'expense']);
-      expect(transactions.length).toBe(0);
-    });
+  it('menolak amount <= 0', async () => {
+    await EconomyRepo.addCoins(U, 5, 'referral_bonus', 'seed');
+    expect(await EconomyRepo.spendCoins(U, 0, 'spend_super_hit', 'x')).toBe(false);
+    expect(await EconomyRepo.spendCoins(U, -3, 'spend_super_hit', 'x')).toBe(false);
+    expect(await balanceOf()).toBe(5);
+  });
+
+  it('dua spend bersamaan, saldo hanya cukup satu: hanya satu berhasil, saldo tak negatif', async () => {
+    await EconomyRepo.addCoins(U, 1, 'referral_bonus', 'seed');
+    const results = await Promise.all([
+      EconomyRepo.spendCoins(U, 1, 'spend_super_hit', 'a'),
+      EconomyRepo.spendCoins(U, 1, 'spend_super_hit', 'b'),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await balanceOf()).toBe(0);
+    expect(await txs('spend_super_hit')).toHaveLength(1);
+  });
+});
+
+describe('pecahan (DECIMAL) tidak membuat selisih', () => {
+  it('0.5 + 0.4 - 0.9 = tepat 0', async () => {
+    await EconomyRepo.addCoins(U, 0.5, 'referral_bonus', 'a');
+    await EconomyRepo.addCoins(U, 0.4, 'cofounder_bonus', 'b');
+    expect(await balanceOf()).toBe(0.9);
+    expect((await EconomyRepo.getWallet(U)).balance).toBe(0.9);
+    expect(await EconomyRepo.spendCoins(U, 0.9, 'spend_super_hit', 'c')).toBe(true);
+    expect(await balanceOf()).toBe(0);
+  });
+
+  it('0.1 + 0.2 tepat 0.3 dan bisa dibelanjakan tepat 0.3', async () => {
+    await EconomyRepo.addCoins(U, 0.1, 'referral_bonus', 'a');
+    await EconomyRepo.addCoins(U, 0.2, 'referral_bonus', 'b');
+    expect(await balanceOf()).toBe(0.3);
+    expect(await EconomyRepo.spendCoins(U, 0.3, 'spend_super_hit', 'c')).toBe(true);
+    expect(await balanceOf()).toBe(0);
+  });
+
+  it('pecahan di atas saldo ditolak (0.5 vs 0.4)', async () => {
+    await EconomyRepo.addCoins(U, 0.4, 'referral_bonus', 'a');
+    expect(await EconomyRepo.spendCoins(U, 0.5, 'spend_super_hit', 'c')).toBe(false);
+    expect(await balanceOf()).toBe(0.4);
+  });
+
+  it('amount transaksi pecahan tersimpan tepat', async () => {
+    await EconomyRepo.addCoins(U, 0.5, 'referral_bonus', 'a');
+    const [row] = await txs('referral_bonus');
+    expect(Number(row.amount)).toBe(0.5);
+  });
+});
+
+describe('purchaseRankWithCoins (beli rank atomik)', () => {
+  it('saldo tepat harga: koin terpotong dan rank berubah', async () => {
+    await EconomyRepo.addCoins(U, 10, 'referral_bonus', 'seed');
+    expect(await EconomyRepo.purchaseRankWithCoins(U, 'vip', 10)).toBe(true);
+    expect(await balanceOf()).toBe(0);
+    expect(await rankOf()).toBe('vip');
+    const rows = await txs('spend_rank_purchase');
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].amount)).toBe(-10);
+  });
+
+  it('saldo kurang: ditolak, saldo/transaksi/rank tidak berubah', async () => {
+    await EconomyRepo.addCoins(U, 9, 'referral_bonus', 'seed');
+    expect(await EconomyRepo.purchaseRankWithCoins(U, 'vip', 10)).toBe(false);
+    expect(await balanceOf()).toBe(9);
+    expect(await rankOf()).toBe('member');
+    expect(await txs('spend_rank_purchase')).toHaveLength(0);
+  });
+
+  it('assignRank gagal: error dilempar, koin kembali, tidak ada transaksi, rank tetap', async () => {
+    await EconomyRepo.addCoins(U, 10, 'referral_bonus', 'seed');
+    injected.failAssignRank = true;
+    await expect(EconomyRepo.purchaseRankWithCoins(U, 'vip', 10)).rejects.toThrow(/assignRank gagal/);
+    expect(await balanceOf()).toBe(10);
+    expect(await rankOf()).toBe('member');
+    expect(await txs('spend_rank_purchase')).toHaveLength(0);
+  });
+
+  it('dua pembelian bersamaan, saldo hanya cukup satu: hanya satu berhasil', async () => {
+    await EconomyRepo.addCoins(U, 10, 'referral_bonus', 'seed');
+    const results = await Promise.all([
+      EconomyRepo.purchaseRankWithCoins(U, 'vip', 10),
+      EconomyRepo.purchaseRankWithCoins(U, 'vip', 10),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await balanceOf()).toBe(0);
+    expect(await txs('spend_rank_purchase')).toHaveLength(1);
+    expect(await rankOf()).toBe('vip');
+  });
+
+  it('harga pecahan: 0.5 + 0.4 cukup untuk rank seharga 0.9', async () => {
+    await EconomyRepo.addCoins(U, 0.5, 'referral_bonus', 'a');
+    await EconomyRepo.addCoins(U, 0.4, 'cofounder_bonus', 'b');
+    expect(await EconomyRepo.purchaseRankWithCoins(U, 'vip', 0.9)).toBe(true);
+    expect(await balanceOf()).toBe(0);
+  });
+});
+
+describe('Super Hit gagal -> koin kembali', () => {
+  it('permintaan gagal (target tanpa konfesi/user) -> refund, saldo kembali penuh', async () => {
+    await EconomyRepo.addCoins(U, 3, 'referral_bonus', 'seed');
+    const bot = createTestBot();
+    hitMeCommand(bot);
+
+    await sendUpdate(bot, callbackQuery('superhit_999999', { userId: U }));
+
+    expect(await balanceOf()).toBe(3);
+    const spent = await txs('spend_super_hit');
+    const refunded = await txs('refund_super_hit');
+    expect(spent).toHaveLength(1);
+    expect(refunded).toHaveLength(1);
+    expect(Number(spent[0].amount) + Number(refunded[0].amount)).toBe(0);
+  });
+
+  it('saldo 0: tidak ada potongan maupun refund', async () => {
+    const bot = createTestBot();
+    hitMeCommand(bot);
+    await sendUpdate(bot, callbackQuery('superhit_999999', { userId: U }));
+    expect(await balanceOf()).toBe(0);
+    expect(await q('SELECT * FROM coin_transactions')).toHaveLength(0);
   });
 });

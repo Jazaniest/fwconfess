@@ -112,22 +112,16 @@ export async function getActiveBansCount() {
 }
 
 /**
- * Ban user (admin quick-action): set is_active = 0
- * Dipakai oleh admin panel untuk suspend cepat.
+ * Suspend cepat admin: tulis ban permanen di user_bans (sumber kebenaran yang dibaca
+ * ban middleware) + users.is_active = 0 sebagai cache. Dipakai panel bot dan web admin.
  */
-export async function banUser(telegramId) {
-  await db.query(
-    'UPDATE `users` SET `is_active` = 0 WHERE `telegram_id` = ?',
-    [telegramId]
-  );
+export async function banUser(telegramId, bannedBy = null) {
+  await createBan(telegramId, 'permanent', 'admin suspend', null, bannedBy);
 }
 
 /**
- * Unban user (admin quick-action): set is_active = 1
+ * Unsuspend cepat admin: tutup ban aktif di user_bans + users.is_active = 1.
  */
-export async function unbanUser(telegramId) {
-  await db.query(
-    'UPDATE `users` SET `is_active` = 1 WHERE `telegram_id` = ?',
-    [telegramId]
-  );
+export async function unbanUser(telegramId, unbannedBy = null) {
+  await removeBan(telegramId, unbannedBy);
 }

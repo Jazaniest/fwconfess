@@ -59,17 +59,6 @@ export async function updateRankPrices(rank, priceCoins, priceIdr) {
 }
 
 
-export async function getActiveRanks() {
-  const [rows] = await db.query(
-    `SELECT \`rank\`, \`max_count\`, \`hitme_max_count\`, \`showme_max_count\`
-      FROM \`rank_confession_limits\`
-      WHERE \`is_active\` = 1 AND \`rank\` != ?
-      ORDER BY \`max_count\` ASC`,
-    ['member']
-  );
-  return rows;
-}
-
 export async function getAllReferralRewards() {
   const [rows] = await db.query('SELECT * FROM `referral_rewards`');
   return rows;

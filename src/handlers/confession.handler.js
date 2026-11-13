@@ -22,9 +22,8 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
   /**
    * Ambil config rate limit dari database.
    */
-  async function getRateLimitConfig(userId) {
-    const rankId = await ConfessionRepo.getEffectiveRankId(userId);
-    const maxCount = await ConfessionRepo.getConfessionLimitByRankId(rankId);
+  async function getRateLimitConfig(user) {
+    const maxCount = user.max_count || 1; // Fallback to 1 if not defined
 
     // This can be simplified if configService is used consistently
     const windowHours = parseFloat(await configService.get('confession_window_hours', '8'));
@@ -38,6 +37,14 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
       msgHit,
       msgSuccess,
     };
+  }
+
+  /**
+   * Batas panjang isi: 4096 (batas Telegram) - panjang header/footer pesan - margin 100.
+   */
+  function getMaxBodyLength(user, hashtags) {
+    const header = `${formatConfessionMessage('', user)}\n\n${hashtags.slice(0, 3).join(' ')}`;
+    return 4096 - header.length - 100;
   }
 
   /**
@@ -132,8 +139,18 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
         return ctx.reply('❌ Terjadi kesalahan, data user tidak ditemukan. Silakan mulai lagi dari /start.');
     }
 
-    if (text.length > 4000) {
-      return ctx.reply('❌ Confession terlalu panjang! Maksimal 4000 karakter.');
+    const hashtags = text.match(/#\w+/g) || [];
+    const body = text.replace(/#\w+/g, '').trim();
+
+    if (!body) {
+      return ctx.reply('❌ Gagal mengirim: isi menfess tidak boleh kosong.');
+    }
+    if (hashtags.length > 3) {
+      return ctx.reply('❌ Gagal mengirim: maksimal 3 hashtag.');
+    }
+    const maxBody = getMaxBodyLength(user, hashtags);
+    if (body.length > maxBody) {
+      return ctx.reply(`❌ Confession terlalu panjang! Maksimal ${maxBody} karakter.`);
     }
 
     try {
@@ -142,15 +159,16 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
       // Alur untuk menfess gratis
       if (user.free_menfess_balance > 0) {
         console.log(`✨ [FREE_MENFESS] User ${userId} menggunakan 1 saldo menfess gratis.`);
-        await UserRepo.decrementFreeMenfessBalance(userId);
         await _sendConfession(ctx, user, text);
+        // Saldo dipotong hanya setelah pengiriman sukses (jika gagal, _sendConfession melempar error).
+        await UserRepo.decrementFreeMenfessBalance(userId);
         const newBalance = await UserRepo.getUserById(userId).then(u => u.free_menfess_balance);
         await ctx.reply(`✅ Menfess gratis berhasil terkirim! Sisa saldo: *${newBalance}*`, { parse_mode: 'Markdown' });
         return;
       }
 
       // Alur reguler dengan rate limit
-      const rlCfg = await getRateLimitConfig(userId);
+      const rlCfg = await getRateLimitConfig(user);
       const recentCount = await ConfessionRepo.countRecentConfessions(userId, rlCfg.windowMs);
 
       if (recentCount >= rlCfg.maxCount) {

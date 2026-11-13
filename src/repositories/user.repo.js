@@ -6,9 +6,9 @@ import { db } from '../services/db.js';
 
 export async function getUserById(telegramId) {
   const [rows] = await db.query(
-    `SELECT u.telegram_id, r.name as \`rank\`, u.gender, u.origin, u.username, u.hide_username, u.hide_gender, u.hide_origin, u.free_menfess_balance, u.referrer_id, u.rank_id
+    `SELECT u.telegram_id, u.rank, u.gender, u.origin, u.username, u.hide_username, u.hide_gender, u.hide_origin, u.free_menfess_balance, u.referrer_id, u.is_cofounder, r.max_count
      FROM \`users\` u
-     LEFT JOIN \`ranks\` r ON u.rank_id = r.id
+     LEFT JOIN \`rank_confession_limits\` r ON r.\`rank\` = u.\`rank\`
      WHERE u.telegram_id = ?`,
     [telegramId]
   );
@@ -17,9 +17,9 @@ export async function getUserById(telegramId) {
 
 export async function getUserFullProfile(telegramId) {
   const [rows] = await db.query(
-    `SELECT u.telegram_id, r.name as \`rank\`, u.gender, u.origin, u.registered_at, u.is_active, u.rank_id
+    `SELECT u.telegram_id, u.rank, u.gender, u.origin, u.registered_at, u.is_active, r.max_count, r.hitme_max_count, r.showme_max_count
      FROM \`users\` u
-     LEFT JOIN \`ranks\` r ON u.rank_id = r.id
+     LEFT JOIN \`rank_confession_limits\` r ON u.rank = r.rank
      WHERE u.telegram_id = ?`,
     [telegramId]
   );
@@ -28,9 +28,8 @@ export async function getUserFullProfile(telegramId) {
 
 export async function getUsersPaginated(limit = 10, offset = 0) {
   const [rows] = await db.query(
-    `SELECT u.telegram_id, u.username, r.name as \`rank\`, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
+    `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
     FROM \`users\` u
-    LEFT JOIN \`ranks\` r ON u.rank_id = r.id
     ORDER BY u.registered_at DESC
     LIMIT ? OFFSET ?`,
     [limit, offset]
@@ -49,9 +48,8 @@ export async function searchUsers(query, limit = 10, offset = 0) {
 
   if (isNumeric) {
     [rows] = await db.query(
-      `SELECT u.telegram_id, u.username, r.name as \`rank\`, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
+      `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
       FROM \`users\` u
-      LEFT JOIN \`ranks\` r ON u.rank_id = r.id
       WHERE u.telegram_id = ?
       LIMIT ? OFFSET ?`,
       [parseInt(query.trim()), limit, offset]
@@ -59,9 +57,8 @@ export async function searchUsers(query, limit = 10, offset = 0) {
   } else {
     const like = `%${query.trim()}%`;
     [rows] = await db.query(
-      `SELECT u.telegram_id, u.username, r.name as \`rank\`, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
+      `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
    FROM \`users\` u
-   LEFT JOIN \`ranks\` r ON u.rank_id = r.id
    WHERE u.username LIKE ?
    LIMIT ? OFFSET ?`,
       [like, limit, offset]
@@ -90,13 +87,12 @@ export async function countSearchUsers(query) {
 
 export async function getBannedUsersPaginated(limit = 10, offset = 0) {
   const [rows] = await db.query(
-  `SELECT u.telegram_id, u.username, r.name as \`rank\`, u.gender, u.origin, u.registered_at
+  `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at
     FROM \`users\` u
-    LEFT JOIN \`ranks\` r ON u.rank_id = r.id
     WHERE u.is_active = 0
     ORDER BY u.registered_at DESC
-    LIMIT ? OFFSET ?\`,
-    [limit, offset]`
+    LIMIT ? OFFSET ?`,
+    [limit, offset]
   );
   return rows;
 }
@@ -136,14 +132,13 @@ export async function getTotalUserConfessions(telegramId) {
 
 export async function getTopUsersByAction(actionType, limit = 5) {
   const [rows] = await db.query(
-    `SELECT u.telegram_id, u.username, r.name as \`rank\`, COUNT(a.id) AS total
+    `SELECT u.telegram_id, u.username, u.rank, COUNT(a.id) AS total
     FROM \`action_rate_limits\` a
     JOIN \`users\` u ON a.telegram_id = u.telegram_id
-    LEFT JOIN \`ranks\` r ON u.rank_id = r.id
     WHERE a.action_type = ?
-    GROUP BY u.telegram_id, u.username, r.name
+    GROUP BY u.telegram_id, u.username, u.rank
     ORDER BY total DESC
-    LIMIT ?\``,
+    LIMIT ?`,
     [actionType, limit]
   );
   return rows;
@@ -170,6 +165,13 @@ export async function updateOrigin(telegramId, origin) {
   await db.query(
     'UPDATE `users` SET `origin` = ? WHERE `telegram_id` = ?',
     [origin, telegramId]
+  );
+}
+
+export async function updateUserRank(telegramId, rank) {
+  await db.query(
+    'UPDATE `users` SET `rank` = ? WHERE `telegram_id` = ?',
+    [rank, telegramId]
   );
 }
 
@@ -227,12 +229,12 @@ export async function decrementFreeMenfessBalance(telegramId, amount = 1) {
  * Assign a rank to a user, with an optional expiration date.
  * @param {object} options - The options object.
  * @param {number} options.userId - The ID of the user.
- * @param {number} options.rankId - The ID of the rank.
+ * @param {string} options.rank - The name of the rank.
  * @param {string|null} [options.expiresAt=null] - The expiration date in ISO 8601 format.
  */
-export async function assignRank({ userId, rankId, expiresAt = null }) {
-  await db.query(
-    'UPDATE `users` SET `rank_id` = ?, `rank_expires_at` = ? WHERE `telegram_id` = ?',
-    [rankId, expiresAt, userId]
+export async function assignRank({ userId, rank }, connection = db) {
+  await connection.query(
+    `UPDATE \`users\` SET \`rank\` = ? WHERE \`telegram_id\` = ?`,
+    [rank, userId]
   );
 }

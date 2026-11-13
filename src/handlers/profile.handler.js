@@ -3,7 +3,7 @@
  */
 import { Markup } from 'telegraf';
 import * as UserRepo from '../repositories/user.repo.js';
-import * as RankRepo from '../repositories/rank.repo.js';
+import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 import { configService } from '../services/config.service.js';
 
 const pendingOriginEdit = new Map();
@@ -33,7 +33,11 @@ export async function showProfile(ctx, isEdit = false) {
     `👤 Username: ${ctx.from.username ? `@${ctx.from.username.replace(/_/g, '\\_')}` : '_Tidak ada_'}\n` +
     `📅 Bergabung: ${joinDate}\n` +
     `📝 Total Menfess: *${totalConfessions}*\n` +
-    `🏆 Rank: *${userProfile.rank || 'Member'}*\n\n` +
+    `🏆 Rank: *${userProfile.rank || 'Member'}*\n` +
+    `\n📈 *Limit Harian:*\n` +
+    `• Menfess: *${userProfile.max_count ?? 'N/A'}x*\n` +
+    `• Hit Me: *${userProfile.hitme_max_count ?? 'N/A'}x*\n` +
+    `• Show Me: *${userProfile.showme_max_count ?? 'N/A'}x*\n\n` +
     `🔒 *Privacy:*\n` +
     `• Username : ${privacy.hide_username ? '🙈 Tersembunyi' : '👁 Terlihat'}\n` +
     `• Gender   : ${privacy.hide_gender ? '🙈 Tersembunyi' : '👁 Terlihat'}\n` +
@@ -43,8 +47,7 @@ export async function showProfile(ctx, isEdit = false) {
   const isReferralEnabled = await configService.isFeatureEnabled('referral_enabled');
   if (isReferralEnabled) {
       const isRestrictionEnabled = await configService.isFeatureEnabled('referral_rank_restriction_enabled');
-      const memberRank = await RankRepo.getRankByName('member');
-      const canRefer = !isRestrictionEnabled || (userProfile.rank_id && userProfile.rank_id !== memberRank?.id);
+      const canRefer = !isRestrictionEnabled || userProfile.rank !== 'Member';
 
       profileText += `\n\n🤝 *Referral*:\n`;
       if (canRefer) {
