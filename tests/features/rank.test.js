@@ -1,7 +1,7 @@
 // Fitur P2: /rank (menu), beli rank dengan koin (buy_rank_coin_<rank>), tautan beli Rupiah (Trakteer).
 // Memakai rankCommand asli + MySQL test; hanya Telegram yang di-stub. Pembelian via webhook ada di payment.test.js.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import rankCommand from '../../src/commands/rank.js';
+import rankCommand, { isUpgrade } from '../../src/commands/rank.js';
 import { configService } from '../../src/services/config.service.js';
 import * as EconomyRepo from '../../src/repositories/economy.repo.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
@@ -310,6 +310,73 @@ describe('fitur rank', () => {
       await buy(bot, 'vip');
       expect(await balance(REF)).toBe(0);
       expect(await rankOf()).toBe('vip');
+    });
+  });
+
+  describe('hanya peningkatan (tidak boleh turun rank)', () => {
+    const setRank = (r) => db.query('UPDATE users SET `rank` = ? WHERE telegram_id = ?', [r, U]);
+    beforeEach(() => EconomyRepo.addCoins(U, 500, 'test', 'seed'));
+
+    it('beli rank lebih rendah ditolak: koin & rank tidak berubah', async () => {
+      await setRank('gold');
+      const bot = buildBot();
+      await buy(bot, 'vip');
+      expect(replies(bot).at(-1)).toMatch(/tidak lebih tinggi/);
+      expect(await balance()).toBe(500);
+      expect(await rankOf()).toBe('gold');
+    });
+
+    it('menu menyembunyikan rank yang sama / lebih rendah', async () => {
+      await setRank('vip');
+      const bot = buildBot();
+      await menu(bot);
+      const cb = buttons(bot).filter((b) => b.callback_data).map((b) => b.callback_data);
+      expect(cb).toEqual(['buy_rank_coin_gold']);
+      expect(lastMenu(bot).text).not.toMatch(/\*Vip\* -/);
+    });
+
+    it('rank tertinggi: pesan "rank tertinggi", tanpa tombol beli', async () => {
+      await db.query("UPDATE rank_confession_limits SET max_count = 1, hitme_max_count = 1, showme_max_count = 1 WHERE `rank` = 'rupiahsaja'");
+      await setRank('gold');
+      const bot = buildBot();
+      await menu(bot);
+      expect(lastMenu(bot).text).toMatch(/rank tertinggi/);
+      expect(buttons(bot)).toHaveLength(0);
+    });
+
+    it('lebih tinggi di satu batas saja sudah dianggap peningkatan', async () => {
+      await db.query("UPDATE rank_confession_limits SET max_count = 3, hitme_max_count = 99, showme_max_count = 3 WHERE `rank` = 'rupiahsaja'");
+      await db.query("UPDATE rank_confession_limits SET price_coins = 5 WHERE `rank` = 'rupiahsaja'");
+      await setRank('vip');
+      const bot = buildBot();
+      await buy(bot, 'rupiahsaja');
+      expect(await rankOf()).toBe('rupiahsaja');
+    });
+
+    it('batas sama persis (rank berbeda) ditolak', async () => {
+      await db.query("UPDATE rank_confession_limits SET max_count = 3, hitme_max_count = 3, showme_max_count = 3, price_coins = 5 WHERE `rank` = 'rupiahsaja'");
+      await setRank('vip');
+      const bot = buildBot();
+      await buy(bot, 'rupiahsaja');
+      expect(replies(bot).at(-1)).toMatch(/tidak lebih tinggi/);
+      expect(await balance()).toBe(500);
+    });
+
+    it('rank sekarang tak punya baris limit (dihapus): boleh membeli', async () => {
+      await setRank('hantu');
+      const bot = buildBot();
+      await buy(bot, 'vip');
+      expect(await rankOf()).toBe('vip');
+    });
+
+    it('isUpgrade: unit', () => {
+      const lo = { max_count: 1, hitme_max_count: 1, showme_max_count: 1 };
+      const hi = { max_count: 5, hitme_max_count: 5, showme_max_count: 5 };
+      expect(isUpgrade(lo, hi)).toBe(true);
+      expect(isUpgrade(hi, lo)).toBe(false);
+      expect(isUpgrade(lo, lo)).toBe(false);
+      expect(isUpgrade(null, lo)).toBe(true);
+      expect(isUpgrade(lo, { max_count: null })).toBe(false);
     });
   });
 });

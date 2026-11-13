@@ -12,6 +12,18 @@ async function getAvailableRanks() {
     return rows;
 }
 
+const LIMIT_FIELDS = ['max_count', 'hitme_max_count', 'showme_max_count'];
+
+/**
+ * Rank target dianggap peningkatan jika melebihi rank sekarang di minimal satu batas
+ * (menfess / hit me / show me). Rank yang sama atau lebih rendah di semua batas ditolak.
+ * Rank sekarang tanpa baris di rank_confession_limits (mis. sudah dihapus) -> boleh.
+ */
+export function isUpgrade(currentLimits, targetLimits) {
+    if (!currentLimits) return true;
+    return LIMIT_FIELDS.some(f => Number(targetLimits[f] ?? 0) > Number(currentLimits[f] ?? 0));
+}
+
 /** Tautan Trakteer untuk beli rank dengan Rupiah; null jika harga kosong atau TRAKTEER_URL tidak valid. */
 function buildRankPaymentUrl(rank, userId) {
     const priceIdr = Number(rank.price_idr);
@@ -44,13 +56,21 @@ export default function rankCommand(bot) {
                 EconomyRepo.getWallet(userId)
             ]);
 
-            // Rank tanpa harga sama sekali tidak dijual.
-            const ranks = allRanks.filter(r => Number(r.price_coins) > 0 || Number(r.price_idr) > 0);
+            const currentLimits = (await RankLimitRepo.getRankLimitByName(user.rank || 'member'));
+
+            // Rank tanpa harga tidak dijual; rank yang bukan peningkatan (sama / lebih rendah) disembunyikan.
+            const ranks = allRanks
+                .filter(r => Number(r.price_coins) > 0 || Number(r.price_idr) > 0)
+                .filter(r => isUpgrade(currentLimits, r));
 
             // Fallback for user without rank
             const currentUserRank = user.rank || 'member';
 
             let message = `🏆 *Pusat Peningkatan Rank*\n\nRank kamu saat ini: *${currentUserRank.charAt(0).toUpperCase() + currentUserRank.slice(1)}*\nSaldo Koin: *${wallet.balance} 🪙*\n\nPilih rank di bawah untuk mendapatkan keuntungan lebih!\n\n`;
+
+            if (ranks.length === 0) {
+                message += 'Kamu sudah berada di rank tertinggi yang tersedia. 🎉';
+            }
 
             ranks.forEach(rank => {
                 const prices = [];
@@ -106,6 +126,10 @@ export default function rankCommand(bot) {
             }
             if ((user.rank || 'member') === rank.rank) {
                 return ctx.reply(`ℹ️ Kamu sudah memiliki rank *${rank.rank}*.`, { parse_mode: 'Markdown' });
+            }
+            const currentLimits = await RankLimitRepo.getRankLimitByName(user.rank || 'member');
+            if (!isUpgrade(currentLimits, rank)) {
+                return ctx.reply(`ℹ️ Rank *${rank.rank}* tidak lebih tinggi dari rank kamu saat ini (*${user.rank || 'member'}*), jadi tidak bisa dibeli.`, { parse_mode: 'Markdown' });
             }
 
             const wallet = await EconomyRepo.getWallet(userId);
