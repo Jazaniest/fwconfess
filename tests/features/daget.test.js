@@ -69,6 +69,7 @@ describe('fitur daget', () => {
       return realSetTimeout(fn, ms, ...args);
     });
     process.env.ADMIN_USERNAME = '@pengelola';
+    process.env.ADMIN_ID = String(CREATOR); // pembuat daget = admin
     await resetDb(TABLES);
     await db.query(
       `INSERT INTO rank_confession_limits (\`rank\`, max_count, is_active, hitme_max_count, showme_max_count) VALUES
@@ -82,6 +83,7 @@ describe('fitur daget', () => {
   afterAll(async () => {
     vi.restoreAllMocks();
     delete process.env.ADMIN_USERNAME;
+    delete process.env.ADMIN_ID;
     await resetDb(['dagetan', 'daget_winners']); // jangan wariskan daget ke file test lain (setupBot menyinkronkan scheduler)
     await closeDb();
   });
@@ -122,6 +124,14 @@ describe('fitur daget', () => {
       expect(lastTo(bot, CREATOR).text).toMatch(/Tidak ada daget/);
       const data = lastTo(bot, CREATOR).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
       expect(data).toEqual(['daget_create', 'back_to_main']);
+    });
+
+    it('user biasa: bisa melihat daftar tetapi tanpa tombol buat', async () => {
+      await seedUser({ telegram_id: 777, username: 'biasa' });
+      const bot = buildBot();
+      await sendUpdate(bot, command('daget', '', { userId: 777 }));
+      const data = lastTo(bot, 777).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+      expect(data).toEqual(['back_to_main']);
     });
 
     it('menampilkan daget aktif (judul di-escape, rank, jumlah pemenang); yang sudah selesai tidak', async () => {
@@ -376,6 +386,42 @@ describe('fitur daget', () => {
       expect(Math.max(...longTimers)).toBeLessThanOrEqual(MAX_TIMEOUT);
       const [row] = await dagetan();
       expect(row.status).toBe('waiting');
+    });
+  });
+
+  describe('hanya admin yang boleh membuat daget', () => {
+    const USER = 777;
+    beforeEach(() => seedUser({ telegram_id: USER, username: 'biasa', rank: 'vip' }));
+
+    it('daget_create oleh user biasa: alert, tidak ada sesi wizard', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_create', USER);
+      const ans = bot.callsTo('answerCallbackQuery').at(-1).payload;
+      expect(ans.show_alert).toBe(true);
+      expect(ans.text).toMatch(/Hanya admin/);
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+      await say(bot, 'Judul Tes', USER); // bukan input wizard
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+    });
+
+    it('callback wizard langsung oleh user biasa tidak membuat daget', async () => {
+      const bot = buildBot();
+      for (const d of ['daget_rank_confirm', 'daget_confirm_yes', 'daget_rank_vip']) await click(bot, d, USER);
+      expect(await dagetan()).toHaveLength(0);
+    });
+
+    it('user biasa tetap bisa melihat daftar daget aktif', async () => {
+      await db.query("INSERT INTO dagetan (title, winner_count, ranks, draw_at, status) VALUES ('Terbuka', 1, '[\"vip\"]', NOW() + INTERVAL 1 DAY, 'waiting')");
+      const bot = buildBot();
+      await sendUpdate(bot, command('daget', '', { userId: USER }));
+      expect(lastTo(bot, USER).text).toContain('Terbuka');
+    });
+
+    it('admin dari env lain: ADMIN_ID tidak diset -> tidak ada yang bisa membuat', async () => {
+      delete process.env.ADMIN_ID;
+      const bot = buildBot();
+      await click(bot, 'daget_create', CREATOR);
+      expect(bot.callsTo('answerCallbackQuery').at(-1).payload.show_alert).toBe(true);
     });
   });
 

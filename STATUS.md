@@ -358,8 +358,13 @@ Bug yang diperbaiki:
 - **Rank:** pilihan rank di wizard kini dari `rank_confession_limits` (rank aktif; fallback daftar bawaan bila tabel kosong). Sebelumnya daftar tetap (bronze/gold/...) sehingga rank buatan admin (mis. `vip`) tidak bisa dipilih dan pemiliknya tak pernah menang.
 - Waktu undian dicek ulang saat konfirmasi (user bisa menunggu lama). Kegagalan pengumuman ke channel tidak lagi membuat pesan "Gagal membuat daget" padahal daget sudah tersimpan. Kontak admin di pesan pemenang (`@jzxty` tertanam di kode) kini dari `ADMIN_USERNAME`. Teks di grup dari user yang sedang dalam wizard tidak lagi dianggap input. `ranks` rusak tidak melempar. Kegagalan `syncScheduler` kini ditangkap (sebelumnya unhandled rejection).
 Terbuka:
-1. **Siapa boleh membuat daget?** Tombol "Daget" ada di menu semua user dan `daget_create` tanpa cek admin/rank: siapa pun bisa membuat dan mengumumkan daget ke channel (risiko spam). Hadiah diklaim lewat admin. Perlu pembatasan (admin saja / rank tertentu / batas per hari)?
+1. ~~Siapa boleh membuat daget?~~ DIPUTUSKAN: hanya admin (`ADMIN_ID`). `daget_create` dan `daget_confirm_yes` memeriksa `isAdmin`; user biasa hanya melihat daftar (tombol "Buat Daget Baru" disembunyikan, klik lama dijawab alert). Tanpa `ADMIN_ID` tidak ada yang bisa membuat. 5 test baru (daget.test.js 65 test).
 2. Daget tidak punya fitur batal/ubah setelah dibuat (hanya otomatis batal jika tanpa peserta); tidak ada cek peserta saat dibuat selain info jumlah.
 3. Pemenang tidak dibatasi per user lintas daget; admin/pembuat bisa ikut menang.
 4. Hadiah tidak ada di model data (hanya judul); pembagian dilakukan manual oleh admin.
 5. Tabel produksi `dagetan`/`daget_winners` dibuat dari asumsi (schema.missing.sql); cek DB produksi.
+
+## Catatan lingkungan test (DB dibuat ulang)
+- Database `menfess_bot_test` ternyata sudah tidak ada di MySQL lokal (MariaDB 10.4.32, XAMPP) saat sesi ini; dibuat ulang kosong (`CREATE DATABASE menfess_bot_test utf8mb4`), skema diterapkan otomatis oleh `tests/global-setup.js`. Penyebab hilangnya tidak diketahui (bukan dari test: `resetDb` hanya mengosongkan tabel).
+- Membangun skema dari nol menemukan satu masalah: `ad_view_tokens.expires_at TIMESTAMP NOT NULL` tanpa DEFAULT ditolak MariaDB 10.4 (NO_ZERO_DATE). `tests/schema.missing.sql` kini memberi `DEFAULT CURRENT_TIMESTAMP` (kode selalu mengisi kolom ini). DDL produksi (migrations/001) tidak diubah.
+- Suite penuh dari DB bersih: 22 file / 654 test lulus.

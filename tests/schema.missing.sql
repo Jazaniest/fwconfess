@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS `ad_view_tokens` (
   `user_id`    BIGINT NOT NULL,
   `status`     ENUM('pending','claimed','expired') NOT NULL DEFAULT 'pending',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `expires_at` TIMESTAMP NOT NULL,                    -- ASUMSI: lihat catatan zona waktu (NOW() + INTERVAL 10 MINUTE)
+  `expires_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,                    -- ASUMSI: lihat catatan zona waktu (NOW() + INTERVAL 10 MINUTE). DEFAULT ditambah agar valid di MariaDB 10.4 (NO_ZERO_DATE); kode selalu mengisinya
   UNIQUE INDEX `token_UNIQUE` (`token`),
   INDEX `user_id_idx` (`user_id`)
 );

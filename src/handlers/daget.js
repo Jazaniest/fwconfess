@@ -9,6 +9,7 @@ import {
     dbGetSelectableRanks,
 } from '../repositories/daget.repo.js';
 import { ALL_RANKS, formatDate, escMd } from '../utils/formatters.js';
+import { isAdmin } from '../middleware/admin-auth.js';
 
 /** Fisher-Yates shuffle */
 function shuffle(arr) {
@@ -186,7 +187,10 @@ function clearSession(ctx) {
 
 async function showDagetList(ctx) {
     const dagetan = await dbGetActiveDagetan();
-    const createKb = Markup.inlineKeyboard([[Markup.button.callback('➕ Buat Daget Baru', 'daget_create')], [Markup.button.callback('🏠 Menu Utama', 'back_to_main')]]);
+    // Hanya admin yang boleh membuat daget; user lain hanya melihat daftar.
+    const rows = [[Markup.button.callback('🏠 Menu Utama', 'back_to_main')]];
+    if (isAdmin(ctx.from.id)) rows.unshift([Markup.button.callback('➕ Buat Daget Baru', 'daget_create')]);
+    const createKb = Markup.inlineKeyboard(rows);
 
     if (dagetan.length === 0) {
         return ctx.reply('📭 Tidak ada daget yang sedang aktif saat ini.', createKb);
@@ -223,6 +227,9 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
 
     // ── Mulai buat daget ────────────────────────────────────────────────────────
     bot.action('daget_create', async (ctx) => {
+        if (!isAdmin(ctx.from.id)) {
+            return ctx.answerCbQuery('❌ Hanya admin yang bisa membuat daget.', { show_alert: true });
+        }
         await ctx.answerCbQuery();
         await initSession(ctx);
         await ctx.reply(`🎲 *Buat Daget Baru*\n\n*Langkah 1 dari 4 — Nama Daget*\n\nKetik nama atau judul daget ini.\nContoh: _Giveaway Pulsa 50rb_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
@@ -273,7 +280,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
     bot.action('daget_confirm_yes', async (ctx) => {
         await ctx.answerCbQuery();
         const s = ctx.session?.daget;
-        if (!s || s.step !== 'confirm') return;
+        if (!s || s.step !== 'confirm' || !isAdmin(ctx.from.id)) return;
 
         // Ambil data dan tutup sesi SEKARANG: klik ganda tidak boleh membuat dua daget.
         const { title, winnerCount, ranks, drawAt, available } = s;
