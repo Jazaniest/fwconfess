@@ -8,3 +8,6 @@ old-src
 old_src/
 file.zip
 coverage/
+
+# Dump database (berisi data produksi)
+backup_*.sql

@@ -78,8 +78,9 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
         try {
             const buttons = [
                 [
-                    showMeSystem.createShowMeButton(confessionId)[0], // Use confessionId
-                    reportSystem.createReportButton(confessionId)   // Use confessionId
+                    // Handler Show Me & Report mencari confession lewat channel_message_id
+                    showMeSystem.createShowMeButton(result.message_id)[0],
+                    reportSystem.createReportButton(result.message_id)
                 ]
             ];
              if (configService.isFeatureEnabled('superhit')) {

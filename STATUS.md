@@ -7,11 +7,11 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Bootstrap server + keep-alive | server.js:52, 46 | Express, bot | P1 | unverified | Mode webhook di server.js:57-64 |
 | Middleware session/maintenance/ban/badge | src/bot.js:36-39 | DB, config | P1 | broken | tabel `user_bans` belum ada (ban middleware / `getActiveBan`, ban.repo.js:30) |
 | /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | unverified | |
-| Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | broken | kolom `users.referrer_id` belum ada (INSERT register.js:112). Panggilan `processReferralRewards` dikomentari (baris 122) |
+| Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | verified | 23 test di tests/features/register.test.js lulus (alur penuh, input bermasalah, kode referral dari /start). Lihat "Verifikasi registrasi". Produksi: kolom `users.referrer_id` harus ada |
 | Kirim menfess (btn_confess, /menfess, /cancel) | src/commands/confess.js:37,86; start.js:94 | DB, channel Telegram | P1 | verified | Tombol -> teks -> DB -> grup diskusi -> channel -> tombol, diuji 50 test (tests/features/confess.test.js, tests/repositories/confession.repo.test.js) dengan Telegram di-stub. Belum diuji: command `/menfess` (start.js:94), pengiriman ke Telegram asli. Pertanyaan terbuka 1-5 dan 7 sudah diputuskan & diperbaiki (lihat "Keputusan menfess"); #6 (escape Markdown) dites manual oleh pemilik, belum dikonfirmasi |
 | Router teks global (chat/register/confess/profil) | src/bot.js:59,62 | DB | P1 | unverified | Urutan handler `bot.on('text')` kritis |
 | Komentar menfess | src/handlers/comment/comment.js:156 | DB, grup diskusi | P1 | broken | lint: unreachable code baris 131 & 148 |
-| Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | unverified | |
+| Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | verified | 51 test di tests/features/showme.test.js lulus. Tombol dari menfess kini memakai channel_message_id. Lihat "Verifikasi Show Me" & "Keputusan Show Me" |
 | Lapor konten | src/handlers/report/report.js:33,81,114 | DB | P2 | unverified | `targetChannelId` tidak dipakai (lint:17) |
 | Hit me / superhit (mulai chat anonim) | src/commands/hitme.js:33,72 | DB, ekonomi (koin) | P1 | broken | tabel `action_rate_limits` belum ada (rate limit hitme/showme via `Database.countRecentActions`). Tabel koin (`user_wallets`, `coin_transactions`) ada |
 | Persetujuan hit me | src/handlers/chat/request-manager.js:29,34 | DB | P1 | unverified | |
@@ -34,7 +34,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
 | Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js:52-200 (dipasang start.js:62) | DB, config | P2 | broken | tabel `user_bans`, `action_rate_limits` belum ada; kolom `users.confession_count`, `is_cofounder` belum ada. Tombol referral: `configService` tidak di-import (admin.js:164,166,189,191, no-undef) -> ReferenceError saat diklik |
 | Admin: toggle referral | src/commands/admin.js:34 | config | P3 | dead | `handleAdminReferralToggle` diimpor tapi tidak dipakai |
-| Referral rewards | src/services/referral.service.js | DB | P2 | dead | tabel `referral_rewards`, `referral_payouts` belum ada; kolom `users.referrer_id`, `is_cofounder` belum ada. Pemanggilan di register.js:122 dikomentari; ada test `tests/services/referral.service.test.js` |
+| Referral rewards | src/services/referral.service.js | DB | P2 | unverified | BUKAN dead: reward cair saat pembelian rank pertama (payment.js triggerReferralReward, sesuai docs/02-referral-system.md), bukan saat daftar. Service punya test (5/5); trigger via webhook payment belum dites. Tabel `referral_rewards`, `referral_payouts` & kolom `users.referrer_id`, `is_cofounder` perlu ada di produksi |
 | Panel admin web (login, user, confession, report, chat, donasi, statistik, settings, suspend/activate) | src/routes/admin.js:54-208 | DB, EJS, bcrypt, session | P3 | unverified | halaman user/statistik ikut terdampak kolom `users.confession_count` dan tabel `dagetan` (kolom `status` ada, aman). `ejs` dilaporkan knip tidak terpakai langsung (dipakai via view engine) |
 | Middleware admin/ban/membership/private-chat | src/middleware/*.js | DB | P2 | unverified | |
 | `src/utils/keyboard.js` | src/utils/keyboard.js | - | P3 | dead | knip: file tidak dipakai |
@@ -164,3 +164,38 @@ Dampak ke test: tipe/tanda transaksi di atas konsisten antar pemanggil (positif 
 - Schema test: `user_wallets.balance` dan `coin_transactions.amount` = DECIMAL(18,4) (schema.sql + schema.missing.sql). `getWallet` mengembalikan `balance` sebagai number (mysql2 memberi string untuk DECIMAL). **DB produksi butuh migrasi terpisah** (belum dijalankan, jangan ALTER dari test): `ALTER TABLE user_wallets MODIFY balance DECIMAL(18,4) NOT NULL DEFAULT 0; ALTER TABLE coin_transactions MODIFY amount DECIMAL(18,4) NOT NULL;` -- cek tipe produksi lebih dulu. Kolom `amount` transaksi yang dibaca langsung dari SQL tetap string; konversi hanya di `getWallet`.
 - Test: `tests/repositories/economy.repo.test.js` ditulis ulang (22 test: batas saldo, ditolak tanpa perubahan, assignRank gagal -> koin kembali, Promise.all hanya satu berhasil, Super Hit gagal -> refund, pecahan 0.5/0.4). `tests/repositories/economy.test.js` (usang, mengharapkan income/expense dan DROP semua tabel) DIHAPUS. Test Super Hit men-stub `ChatManager` karena tabel `anonymous_chats` belum ada di schema test.
 - Hasil: file economy 22/22 lulus; seluruh suite 8 file / 117 test lulus.
+
+## Verifikasi Show Me
+Test: tests/features/showme.test.js (51 test, handler asli + MySQL test, Telegram di-stub), 51/51 lulus. Percobaan perbaikan: 1 dari 3.
+Tercakup: minta (happy path, user belum terdaftar, rank lain, confession sendiri, id aneh, sedang chat, klik dobel/bersamaan), rate limit (jendela, per action_type, per user, rank system on/off, default 1, confession_window_hours), antrian per owner, gagal kirim ke owner (403/lain), setuju/tolak (klik dobel, callback silang, bukan owner, id aneh, owner tak ada di DB, getChat gagal, edit gagal -> fallback), kedaluwarsa 24 jam. DB: hanya action_rate_limits (showme) yang ditulis; dicek langsung.
+Request kini disimpan di DB (lihat "Persistensi Show Me"); sebelumnya hanya di memori.
+
+### Bug kode yang diperbaiki
+1. getActionLimitByRank, getConfessionLimitByRank, getEffectiveRank hilang sejak refactor phase 2 (9ee1c7f): Database.* = undefined, jadi SETIAP klik Show Me berakhir TypeError -> "Terjadi kesalahan". Dikembalikan ke confession.repo.js persis seperti versi sebelum refactor (rank system off -> rank member; rank tak dikenal -> batas 1).
+2. showme.js: gender/rank/origin tidak di-escape untuk MarkdownV2 (mis. origin "Jakarta-Selatan" atau gender "laki-laki" -> Telegram 400, Show Me gagal). Kini di-escape di notifikasi owner dan pesan data.
+3. showme.js: tombol "Daftar Sekarang" mengirim reply_markup bersarang (Markup object, bukan .reply_markup) sehingga tombol tidak muncul. Diperbaiki.
+
+### Keputusan Show Me (menggantikan pertanyaan terbuka; semua diterapkan)
+Hasil: showme.test.js + confess.test.js 102/102 lulus.
+1. **Tombol:** opsi (a). confession.handler.js kini membuat `show_me:<channel_message_id>` dan `report_start_<channel_message_id>` (handler Show Me & Report sama-sama mencari by channel_message_id; sama seperti sebelum refactor). Report ikut benar, tetapi alur Report belum dites (fiturnya sendiri masih unverified).
+2. **Kuota:** dicatat hanya setelah notifikasi ke owner berhasil (atau saat masuk antrian). Gagal kirim -> kuota tidak terpakai. Ditolak owner -> kuota tetap terpakai (disengaja, anti-spam).
+3. **Privasi hide_*:** TIDAK diterapkan. Persetujuan eksplisit owner dianggap mengalahkan flag hide (inti fitur Show Me). Ubah bila maksudmu lain.
+4. **Race:** kunci per peminta (`inFlight`); klik paralel hanya diproses sekali, kuota tidak bisa dilewati.
+5. **showme_max_count NULL:** `getActionLimitByRank` memakai `?? 1` (berlaku juga untuk confess/hitme).
+6. **Id:** harus angka murni (maks 15 digit), selain itu "Confession tidak ditemukan".
+
+## Persistensi Show Me
+- Request & antrian per owner kini di tabel `showme_requests` (migrations/003_add_showme_requests.sql, juga di tests/schema.sql). Repo: src/repositories/showme.repo.js. Handler showme.js memakai repo (UPDATE bersyarat status='pending' -> aman klik ganda); kedaluwarsa 24 jam via `expireOld` + timer cleanup; antrian dilanjutkan setelah restart (`listPendingByOwner`).
+- Test: tests/features/showme.test.js (blok "tersimpan di DB"). Suite penuh: 9 file / 185 test lulus (2026-11-13).
+- **PRODUKSI PERLU MIGRASI:** jalankan migrations/003_add_showme_requests.sql (belum dijalankan).
+
+## Verifikasi registrasi
+Test: tests/features/register.test.js (23 test, `registerCommand` + `startCommand` asli, MySQL test, Telegram di-stub). Seluruh suite: 10 file / 208 test lulus. Percobaan perbaikan: 1 dari 3 (5 gagal awal = bug kode, semua diperbaiki).
+Tercakup: /register & btn_register, sudah terdaftar, di grup, gender -> asal -> baris DB (trim, '-' = NULL, tanpa username), sesi per user, kode referral dari /start (valid, kosong, diri sendiri, non-angka, referrer belum terdaftar, tidak berubah untuk user lama), tanpa reward/payout saat daftar.
+### Bug diperbaiki (src/commands/register.js)
+1. Tombol gender basi (sesi hilang setelah restart / user sudah terdaftar) -> TypeError `ctx.session.registration` undefined. Kini membalas "Sesi pendaftaran tidak ditemukan. Ketik /register".
+2. `gender_(.+)` menerima nilai apa pun (callback palsu tersimpan ke DB). Kini whitelist: male/female/other.
+3. Asal > 100 karakter -> INSERT gagal (VARCHAR(100)) -> "Gagal mendaftar" tanpa penjelasan. Kini ditolak dengan pesan jelas, sesi tetap.
+4. Daftar ganda/paralel (ER_DUP_ENTRY) -> "Gagal mendaftar". Kini "Kamu sudah terdaftar." dan data lama tidak ditimpa.
+5. Import `processReferralRewards` dihapus dari register.js (tidak terpakai; komentar menjelaskan reward ada di payment.js).
+Belum tercakup: validasi membership di /start (hanya dilewati), blok kode duplikat /register vs btn_register (tidak diubah), trigger referral lewat webhook rank.

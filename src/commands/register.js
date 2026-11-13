@@ -1,7 +1,9 @@
 import { db } from '../services/db.js'
 import { Markup } from 'telegraf'
 import { privateChatOnly } from '../middleware/private-chat-only.js';
-import { processReferralRewards } from '../services/referral.service.js';
+
+const VALID_GENDERS = ['male', 'female', 'other'];
+const MAX_ORIGIN_LENGTH = 100; // = users.origin VARCHAR(100)
 
 
 
@@ -85,6 +87,12 @@ export default function registerCommand(bot) {
   // Handler gender
   bot.action(/^gender_(.+)$/, async (ctx) => {
     const gender = ctx.match[1] // male / female / other
+
+    // Sesi registrasi hilang (bot restart / tombol lama / user sudah terdaftar) atau nilai tak dikenal
+    if (!ctx.session?.registration || !VALID_GENDERS.includes(gender)) {
+      await ctx.answerCbQuery()
+      return ctx.reply('Sesi pendaftaran tidak ditemukan. Ketik /register untuk memulai.')
+    }
     ctx.session.registration.gender = gender
 
     await ctx.answerCbQuery()
@@ -102,6 +110,10 @@ export default function registerCommand(bot) {
     const originInput = ctx.message.text.trim()
     const origin = originInput === '-' ? null : originInput
 
+    if (origin && origin.length > MAX_ORIGIN_LENGTH) {
+      return ctx.reply(`Kota asal terlalu panjang (maksimal ${MAX_ORIGIN_LENGTH} karakter). Coba lagi atau ketik \`-\` untuk dikosongkan.`)
+    }
+
     const { telegram_id, gender } = ctx.session.registration
 
     try {
@@ -118,12 +130,16 @@ export default function registerCommand(bot) {
         delete ctx.session.referrerId; // Hapus dari session setelah digunakan
       }
 
-      // Panggil proses referral reward di background (tidak perlu menunggu)
-      // processReferralRewards({ telegram_id, referrer_id: referrerId })
-      //     .catch(e => console.error(`[REFERRAL] Background process error: ${e.message}`));
+      // Reward referral SENGAJA tidak diberikan di sini: baru cair saat pembelian rank pertama
+      // (src/routes/payment.js triggerReferralReward -> processReferralRewards).
 
       return ctx.reply('Pendaftaran berhasil! Kamu dapat mengirim menfess di /start.');
     } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY') {
+        // Sudah terdaftar (jalur lain / klik paralel): jangan timpa data lama
+        ctx.session.registration.done = true;
+        return ctx.reply('Kamu sudah terdaftar.');
+      }
       console.error('Error inserting user:', error);
       return ctx.reply('Gagal mendaftar. Silakan coba lagi nanti.');
     }

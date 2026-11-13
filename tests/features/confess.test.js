@@ -119,8 +119,9 @@ describe('fitur kirim menfess', () => {
       expect(String(edit.payload.chat_id)).toBe(CHANNEL);
       expect(edit.payload.message_id).toBe(CHANNEL_MSG_ID);
       const flat = edit.payload.reply_markup.inline_keyboard.flat();
-      expect(flat).toContainEqual(expect.objectContaining({ callback_data: `show_me:${row.id}` }));
-      expect(flat).toContainEqual({ text: '🚩 Report', callback_data: `report_start_${row.id}` });
+      expect(flat).toContainEqual(expect.objectContaining({ callback_data: `show_me:${CHANNEL_MSG_ID}` }));
+      expect(flat).toContainEqual({ text: '🚩 Report', callback_data: `report_start_${CHANNEL_MSG_ID}` });
+      expect(row.id).not.toBe(CHANNEL_MSG_ID);
     });
 
     it('data yang tersimpan benar (query langsung)', async () => {

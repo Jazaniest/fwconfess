@@ -4,6 +4,7 @@
  */
 import { db } from '../services/db.js';
 import { getUserById } from './user.repo.js';
+import { getConfig } from './config.repo.js';
 
 // ─── Confession CRUD ─────────────────────────────────────────────────────────
 
@@ -117,6 +118,39 @@ export async function cleanupOldRateLimits(windowMs = 8 * 60 * 60 * 1000) {
     [windowSec]
   );
   return result.affectedRows;
+}
+
+// ─── Rank limit ──────────────────────────────────────────────────────────────
+
+/**
+ * Batas aksi per rank (kolom rank_confession_limits). Rank tak dikenal -> 1.
+ * @param {'confess'|'hitme'|'showme'} actionType
+ */
+export async function getActionLimitByRank(rank, actionType) {
+  const colMap = {
+    confess: 'max_count',
+    hitme: 'hitme_max_count',
+    showme: 'showme_max_count',
+  };
+  const col = colMap[actionType] || 'max_count';
+  const [rows] = await db.query(
+    `SELECT \`${col}\` AS max_count FROM \`rank_confession_limits\` WHERE \`rank\` = ?`,
+    [rank]
+  );
+  return rows[0]?.max_count ?? 1; // baris tak ada atau kolom NULL -> 1
+}
+
+export async function getConfessionLimitByRank(rank) {
+  return getActionLimitByRank(rank, 'confess');
+}
+
+// Rank efektif user: jika rank system off ('rank_system_enabled' != '1'), selalu 'member'.
+export async function getEffectiveRank(telegramId) {
+  const rankEnabled = await getConfig('rank_system_enabled', '0');
+  if (rankEnabled !== '1') return 'member';
+
+  const user = await getUserById(telegramId);
+  return user?.rank || 'member';
 }
 
 // ─── Stats ────────────────────────────────────────────────────────────────────
