@@ -157,3 +157,7 @@ CREATE TABLE IF NOT EXISTS `hitme_requests` (
   `created_at`           TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   KEY `confession_author_id` (`confession_author_id`, `status`)
 );
+
+-- migrations/004_add_chat_reveal.sql (reveal identitas). ALTER terpisah agar error "kolom sudah ada" (1060) bisa diabaikan satu per satu.
+ALTER TABLE `anonymous_chats` ADD COLUMN `reveal_requested_by` BIGINT NULL DEFAULT NULL;
+ALTER TABLE `anonymous_chats` ADD COLUMN `revealed_at` TIMESTAMP NULL DEFAULT NULL;

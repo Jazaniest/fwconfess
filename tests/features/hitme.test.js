@@ -384,7 +384,7 @@ describe('fitur Hit me / chat anonim', () => {
       const bot = buildBot();
       await hit(bot);
       await click(bot, approvalBtn(bot, 'approve'), OWNER);
-      const sessionBtn = to(bot, HITTER).at(-1).payload.reply_markup.inline_keyboard[0][0].callback_data;
+      const sessionBtn = to(bot, HITTER).at(-1).payload.reply_markup.inline_keyboard.flat().map((b) => b.callback_data).find((d) => d.startsWith('end_chat_'));
       expect(sessionBtn).toMatch(/^end_chat_\d+$/);
       await click(bot, sessionBtn, HITTER);
       expect((await chats())[0].status).toBe('ended');

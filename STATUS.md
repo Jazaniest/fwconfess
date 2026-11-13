@@ -16,7 +16,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Hit me / superhit (mulai chat anonim) | src/commands/hitme.js:33,72 | DB, ekonomi (koin) | P1 | verified | 51 test di tests/features/hitme.test.js lulus (46 gagal di kode lama). Lihat "Verifikasi Hit me / chat anonim". Produksi: tabel `anonymous_chats`, `hitme_requests` (README.md) harus ada |
 | Persetujuan hit me | src/handlers/chat/request-manager.js:29,34 | DB | P1 | verified | Terima/tolak, antrian, Super Hit duluan, kedaluwarsa 10 menit (job). Tercakup di hitme.test.js |
 | Chat anonim (endchat, end_chat, continue) | src/commands/hitme.js:289-309 | DB | P1 | verified | Relay pesan, /endchat, tombol end_chat_<id>, cleanup sesi tak aktif. Router teks di src/bot.js belum dites (butuh startBot) |
-| Reveal identitas | src/handlers/chat/reveal-manager.js:18-46 | DB | P2 | broken | masih memakai tabel lama `chat_sessions`/`reveal_status` & `isUserInChat` sinkron (kini async); tombol Reveal dinonaktifkan di chat-manager.js. Butuh keputusan desain (lihat "Verifikasi Hit me") |
+| Reveal identitas | src/handlers/chat/reveal-manager.js | DB | P2 | verified | Dipindah ke `anonymous_chats` (kolom `reveal_requested_by`, `revealed_at`); 20 test di tests/features/reveal.test.js. **Produksi perlu migrasi 004.** Lihat "Reveal identitas (dipindah)" |
 | Command debug chat (chatstatus, forceend, debugchat, syncsessions, forceuser, force_cleanup) | src/commands/hitme.js:350-431 | DB | P3 | verified | Dibatasi `ADMIN_ID` (env). Tercakup di hitme.test.js |
 | Profil + edit + privasi | src/commands/profile.js:22-64 | DB | P2 | broken | kolom `users.confession_count`, `referrer_id`, `free_menfess_balance` belum ada (user.repo.js:9,22; profile.js:42) |
 | Saldo / topup | src/commands/economy.js:6,64,65,70 | DB, payment (Trakteer) | P1 | unverified | |
@@ -222,7 +222,15 @@ Konteks: ChatManager/RequestManager sudah dipindah ke DB (`anonymous_chats`, `hi
 11. src/bot.js: teks di GRUP dari user yang sedang chat anonim ikut diteruskan ke lawan chat; `/perintah` juga diteruskan. Kini hanya chat pribadi dan bukan command. (Belum ada test otomatis: butuh `startBot()`.)
 ### Catatan / belum
 - `/syncsessions` kini hanya menjalankan cleanup sesi tak aktif (cache memori sudah tidak ada).
-- Reveal identitas tetap `broken` (lihat tabel): masih di tabel lama; butuh keputusan apakah dipindah ke `anonymous_chats` atau dibuang.
+- Reveal identitas: sudah dipindah (lihat "Reveal identitas (dipindah)").
 - Schema test: `anonymous_chats`, `hitme_requests` ditambah ke tests/schema.missing.sql dari DDL README (tanpa FK ke confessions karena tipe id beda).
 - `Database.getActiveChatSession` & fungsi lain di chat.repo.js masih untuk tabel `chat_sessions` lama (dipakai reveal-manager).
 - Dua pembuat/hitter bisa menembus pengecekan "sedang chat" bila menyetujui dua request bersamaan (race langka; tidak ada unique constraint).
+
+## Reveal identitas (dipindah)
+Keputusan pemilik: dipindah ke `anonymous_chats`. Hasil: seluruh suite 13 file / 292 test lulus; reveal.test.js 20 test.
+- **PRODUKSI PERLU MIGRASI:** `migrations/004_add_chat_reveal.sql` (2 ALTER: `anonymous_chats.reveal_requested_by BIGINT NULL`, `revealed_at TIMESTAMP NULL`). Belum dijalankan. Jalankan SEKALI; error 1060 = sudah ada. Tabel lama `reveal_status`/`chat_sessions` tidak ada di DDL produksi (README) dan tidak dipakai lagi.
+- Alur: /reveal atau tombol Reveal -> lawan dapat Setuju/Tolak -> kartu identitas (nama & username Telegram, gender, rank, origin, id) ke kedua pihak. Selalu mutual. Bila lawan sudah meminta lebih dulu, /reveal langsung reveal. Tolak menghapus permintaan (bisa diminta lagi). Setuju/tolak hanya oleh lawan peminta, atomik (klik ganda sekali).
+- Diperbaiki sekaligus: semua teks tanpa parse_mode (nama Telegram bermarkdown merusak pengiriman); `getChat` gagal -> fallback data DB (dulu seluruh reveal gagal); tombol dari sesi lama ditolak; lawan memblokir bot -> permintaan dibatalkan.
+- Tombol Reveal diaktifkan lagi di pesan awal sesi. Setelah reveal, pesan chat berlabel `@username` pengirim (dulu hanya dijanjikan di teks, tidak diimplementasikan); tanpa username tetap label peran.
+- Sisa: fungsi reveal lama di chat.repo.js (`checkRevealStatus`, `updateRevealStatus`, `getSessionRevealStatus`) dan `Database.*` terkait tidak dipakai lagi (tabel lama); belum dihapus. `getUserDisplayName` dihapus (tidak dipakai).

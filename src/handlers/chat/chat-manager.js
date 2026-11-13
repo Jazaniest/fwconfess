@@ -36,7 +36,12 @@ export class ChatManager {
             // Di masa depan, pesan bisa disimpan di sini jika diperlukan.
             // await db.query('INSERT INTO anonymous_messages ...');
 
-            const senderLabel = senderRole === 'confessor' ? '👤 Confessor' : '💝 Hitter';
+            let senderLabel = senderRole === 'confessor' ? '👤 Confessor' : '💝 Hitter';
+            if (session.revealed_at) {
+                // Setelah reveal mutual, pesan menampilkan identitas pengirim
+                const sender = await UserRepo.getUserById(userId);
+                if (sender?.username) senderLabel = `@${sender.username}`;
+            }
 
             // Tanpa parse_mode: teks bebas dari user (mis. "*", "_", "`") membuat parse Markdown gagal
             await ctx.telegram.sendMessage(partnerId, `${senderLabel}: ${text}`);
@@ -111,7 +116,7 @@ export class ChatManager {
     async notifySessionStart(confessorId, hitterId, sessionId) {
         try {
             const commonKeyboard = Markup.inlineKeyboard([
-                // [Markup.button.callback('🎭 Reveal', `reveal_request_${sessionId}`)], // Reveal logic to be refactored
+                [Markup.button.callback('🎭 Reveal', `reveal_request_${sessionId}`)],
                 [Markup.button.callback('❌ End Chat', `end_chat_${sessionId}`)]
             ]);
 
@@ -135,6 +140,46 @@ export class ChatManager {
     async isUserInChat(userId) {
         const session = await getActiveChatByUserId(userId);
         return !!session;
+    }
+
+    /** Baris sesi aktif user (anonymous_chats) atau null. */
+    async getActiveSession(userId) {
+        return getActiveChatByUserId(userId);
+    }
+
+    /** Baris anonymous_chats by id atau null. */
+    async getSessionById(sessionId) {
+        const [rows] = await db.query('SELECT * FROM `anonymous_chats` WHERE `id` = ?', [sessionId]);
+        return rows[0] || null;
+    }
+
+    /**
+     * Catat permintaan reveal dari userId. Atomik: gagal bila sesi tidak aktif, sudah reveal, atau sudah ada permintaan.
+     * @returns {Promise<boolean>}
+     */
+    async setRevealRequest(sessionId, userId) {
+        const [r] = await db.query(
+            "UPDATE `anonymous_chats` SET `reveal_requested_by` = ? WHERE `id` = ? AND `status` = 'active' AND `revealed_at` IS NULL AND `reveal_requested_by` IS NULL",
+            [userId, sessionId]
+        );
+        return r.affectedRows === 1;
+    }
+
+    /** Hapus permintaan reveal yang belum selesai (ditolak / gagal terkirim). */
+    async clearRevealRequest(sessionId) {
+        await db.query('UPDATE `anonymous_chats` SET `reveal_requested_by` = NULL WHERE `id` = ? AND `revealed_at` IS NULL', [sessionId]);
+    }
+
+    /**
+     * Setujui reveal oleh accepterId (bukan peminta). Atomik: hanya satu pemenang.
+     * @returns {Promise<boolean>}
+     */
+    async completeReveal(sessionId, accepterId) {
+        const [r] = await db.query(
+            "UPDATE `anonymous_chats` SET `revealed_at` = NOW() WHERE `id` = ? AND `status` = 'active' AND `revealed_at` IS NULL AND `reveal_requested_by` IS NOT NULL AND `reveal_requested_by` <> ?",
+            [sessionId, accepterId]
+        );
+        return r.affectedRows === 1;
     }
 
     /**
