@@ -74,13 +74,17 @@ export default function adminPanel(bot, targetChannelId) {
     await showAdminMenu(ctx);
    });
 
-  // Reports
-  bot.action('admin_reports', adminMiddleware, handleAdminReports);
-  bot.action(/^admin_reports_filter_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminReportsFilter(ctx, ctx.match[1], parseInt(ctx.match[2])));
-  bot.action(/^admin_report_detail_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminReportDetail(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3]));
-  bot.action(/^admin_report_status_(\d+)_(handled|rejected)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminReportStatus(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3], ctx.match[4]));
-  bot.action(/^admin_report_delete_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminReportDelete(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3]));
-  bot.action(/^admin_report_delete_confirm_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminReportDeleteConfirm(ctx, parseInt(ctx.match[1]), targetChannelId, ctx.match[2], ctx.match[3]));
+  // Reports (callback dijawab dulu agar spinner tombol berhenti)
+  const ack = (fn) => async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    return fn(ctx);
+  };
+  bot.action('admin_reports', adminMiddleware, ack(handleAdminReports));
+  bot.action(/^admin_reports_filter_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportsFilter(ctx, ctx.match[1], parseInt(ctx.match[2]))));
+  bot.action(/^admin_report_detail_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportDetail(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3])));
+  bot.action(/^admin_report_status_(\d+)_(handled|rejected)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportStatus(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3], ctx.match[4])));
+  bot.action(/^admin_report_delete_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportDelete(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3])));
+  bot.action(/^admin_report_delete_confirm_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportDeleteConfirm(ctx, parseInt(ctx.match[1]), targetChannelId, ctx.match[2], ctx.match[3])));
 
   // Users
   bot.action('admin_users', adminMiddleware, handleAdminUsers);

@@ -9,6 +9,11 @@ const REPORT_REASONS = [
   { label: '⚠️ Lainnya',          value: 'other' },
 ];
 
+/** Label alasan untuk ditampilkan (nilai tak dikenal ditampilkan apa adanya). */
+export function reportReasonLabel(value) {
+  return REPORT_REASONS.find(r => r.value === value)?.label ?? String(value ?? '-');
+}
+
 /**
  * Handler untuk sistem Report
  * @param {Telegraf} bot

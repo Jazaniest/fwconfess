@@ -176,3 +176,7 @@ export async function recordConfessionSent(telegramId) {
   return recordActionSent(telegramId, 'confess');
 }
 
+/** Tandai menfess sudah dihapus admin dari channel (tidak lagi tampil di "Lihat Menfess"). */
+export async function markConfessionDeleted(confessionId) {
+  await db.query("UPDATE `confessions` SET `status` = 'deleted' WHERE `id` = ?", [confessionId]);
+}

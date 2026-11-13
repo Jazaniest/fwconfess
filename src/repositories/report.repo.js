@@ -19,7 +19,7 @@ export async function getReportWithDetail(reportId) {
             c.telegram_id AS confessor_id,
             c.channel_message_id
     FROM \`reports\` r
-    JOIN \`confessions\` c ON r.\`target_message_id\` = c.\`id\`
+    LEFT JOIN \`confessions\` c ON r.\`target_message_id\` = c.\`id\`
     WHERE r.\`id\` = ?`,
     [reportId]
   );
@@ -38,7 +38,7 @@ export async function getReportsPaginated(status = null, limit = 5, offset = 0) 
             c.telegram_id AS confessor_id,
             c.channel_message_id
     FROM \`reports\` r
-    JOIN \`confessions\` c ON r.\`target_message_id\` = c.\`id\`
+    LEFT JOIN \`confessions\` c ON r.\`target_message_id\` = c.\`id\`
     ${whereClause}
     ORDER BY r.\`created_at\` DESC
     LIMIT ? OFFSET ?`,
@@ -77,9 +77,20 @@ export async function getRecentReports(limit = 5) {
   return rows;
 }
 
+/** Ubah status laporan. Mengembalikan false bila id tidak ada. */
 export async function updateReportStatus(reportId, status) {
-  await db.query(
+  const [res] = await db.query(
     'UPDATE `reports` SET `status` = ?, `updated_at` = NOW() WHERE `id` = ?',
     [status, reportId]
   );
+  return res.affectedRows > 0;
+}
+
+/** Tutup semua laporan 'pending' atas satu menfess (mis. setelah menfess dihapus dari channel). */
+export async function handlePendingReportsForConfession(confessionId) {
+  const [res] = await db.query(
+    "UPDATE `reports` SET `status` = 'handled', `updated_at` = NOW() WHERE `target_message_id` = ? AND `status` = 'pending'",
+    [confessionId]
+  );
+  return res.affectedRows;
 }
