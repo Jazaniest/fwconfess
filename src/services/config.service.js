@@ -31,13 +31,12 @@ class ConfigService {
     }
 
     async set(key, value) {
-        // Update cache terlebih dahulu untuk respon yang cepat
-        this.cache.set(key, value);
-        // Kemudian update database
+        // DB dulu: bila gagal, cache tidak menyimpang dari DB
         await db.query(
             'INSERT INTO `bot_config` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)',
             [key, value]
         );
+        this.cache.set(key, value);
         console.log(`🔧 Konfigurasi diperbarui: ${key} -> ${value}`);
     }
 }

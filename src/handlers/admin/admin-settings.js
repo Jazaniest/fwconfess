@@ -5,6 +5,11 @@ import { Database } from '../../commands/database.js';
 import { db } from '../../services/db.js';
 import { configService } from '../../services/config.service.js';
 
+// Beberapa menu dipanggil dari tombol (callback) ATAU setelah admin mengetik teks: pakai edit bila dari tombol,
+// reply bila dari pesan teks (answerCbQuery/editMessageText gagal di update teks).
+const ack = (ctx) => (ctx.callbackQuery ? ctx.answerCbQuery() : null);
+const show = (ctx, text, extra) => (ctx.callbackQuery ? ctx.editMessageText(text, extra) : ctx.reply(text, extra));
+
 export async function handleAdminSettings(ctx) {
   await ctx.editMessageText(
     '⚙️ *Pengaturan Bot*\n\nPilih pengaturan yang ingin diubah:',
@@ -343,8 +348,10 @@ export async function handleAdminRankEditPrice(ctx, rank, adminInputState) {
 
 export async function handleAdminRankToggleOne(ctx, rank) {
   if (rank === 'member') return ctx.answerCbQuery('❌ Rank member tidak bisa dinonaktifkan.');
+  await ctx.answerCbQuery();
   const ranks = await Database.getAllRankLimits();
-  const rankData = ranks.find(r => r.rank === rank);
+  const rankData = ranks.find(r => r.rank.trim() === rank);
+  if (!rankData) return ctx.reply('❌ Rank tidak ditemukan.');
   const newActive = rankData.is_active ? 0 : 1;
   await Database.updateRankLimit(rank, 'confess', rankData.max_count, newActive);
 
@@ -358,6 +365,7 @@ export async function handleAdminRankToggleOne(ctx, rank) {
 }
 
 export async function handleAdminRankSetLimit(ctx, rank, actionType, adminInputState) {
+  await ctx.answerCbQuery();
   const actionLabel = { confess: 'Confess', hitme: 'Hit Me', showme: 'Show Me' }[actionType];
   adminInputState.set(ctx.from.id, { action: 'set_rank_limit', rank, actionType });
 
@@ -365,7 +373,7 @@ export async function handleAdminRankSetLimit(ctx, rank, actionType, adminInputS
     `✏️ *Ubah Limit ${actionLabel} — Rank: ${rank}*\n\nKirimkan angka baru.\n\n_Ketik /cancel untuk membatalkan_`,
     {
       parse_mode: 'Markdown',
-      reply_markup: { inline_keyboard: [[{ text: '❌ Batal', callback_data: `admin_rank_edit_${rank}` }]] }
+      reply_markup: { inline_keyboard: [[{ text: '❌ Batal', callback_data: `admin_rank_limit_edit_${rank}` }]] }
     }
   );
 }
@@ -398,7 +406,7 @@ export async function handleAdminDoPromote(ctx, targetId, newRank) {
  * Menampilkan menu pengaturan untuk fitur Tonton Iklan.
  */
 export async function handleAdminAdSettings(ctx) {
-  await ctx.answerCbQuery();
+  await ack(ctx);
 
   const isEnabled = await Database.getConfig('feature_watch_ad_enabled', '0') === '1';
   const dailyLimit = await Database.getConfig('ads_watch_daily_limit', '3');
@@ -414,7 +422,7 @@ export async function handleAdminAdSettings(ctx) {
     [{ text: '🏠 Kembali', callback_data: 'admin_settings' }]
   ];
 
-  await ctx.editMessageText(text, {
+  await show(ctx, text, {
     parse_mode: 'Markdown',
     reply_markup: { inline_keyboard: buttons }
   });
@@ -454,14 +462,13 @@ export async function handleAdminReferralSettings(ctx) {
     [{ text: '🏠 Kembali', callback_data: 'admin_settings' }]
   ];
 
-  await ctx.editMessageText(text, {
+  await show(ctx, text, {
     parse_mode: 'Markdown',
     reply_markup: { inline_keyboard: buttons }
   });
 }
 
 export async function handleAdminReferralToggle(ctx) {
-  await ctx.answerCbQuery();
   const current = await Database.getConfig('feature_referral_enabled', '0');
   const newValue = current === '1' ? '0' : '1';
   await Database.setConfig('feature_referral_enabled', newValue);
@@ -524,7 +531,7 @@ export async function handleAdminRefRewardCoFounder(ctx, adminInputState) {
 }
 
 export async function handleAdminManageCoFounder(ctx) {
-    await ctx.answerCbQuery();
+    await ack(ctx);
     const cofounders = await Database.getCoFounders();
     let text = '👥 *Kelola Co-founder*\n\nDaftar co-founder saat ini:\n';
     if (cofounders.length > 0) {
@@ -541,7 +548,7 @@ export async function handleAdminManageCoFounder(ctx) {
         [{ text: '🔙 Kembali', callback_data: 'admin_referral_settings' }]
     ];
 
-    await ctx.editMessageText(text, {
+    await show(ctx, text, {
         parse_mode: 'Markdown',
         reply_markup: { inline_keyboard: buttons }
     });

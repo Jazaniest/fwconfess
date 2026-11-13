@@ -5,6 +5,7 @@
 import { Markup } from 'telegraf';
 import { Database } from './database.js';
 import { configService } from '../services/config.service.js';
+import { handleAdminInputText } from '../handlers/admin/admin-input.js';
 import { isAdmin, adminMiddleware } from '../middleware/admin-auth.js';
 import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 
@@ -31,6 +32,7 @@ import {
   handleAdminRlSetMax, handleAdminRlSetHours, handleAdminRlSetMsgHit,
   handleAdminRlSetMsgSuccess, handleAdminRlReset, handleAdminRlResetConfirm,
   handleAdminRankSettings, handleAdminRankToggle, handleAdminRankLimits, handleAdminRankLimitEdit,
+  handleAdminRankToggleOne, handleAdminRankSetLimit,
   handleAdminPromoteUser, handleAdminDoPromote, handleAdminRankPrices, handleAdminRankEditPrice,
   handleAdminReferralSettings, handleAdminReferralToggle, handleAdminRefRewardsPublic,
   handleAdminRefEditPublicReward, handleAdminRefRewardCoFounder, handleAdminManageCoFounder,
@@ -154,6 +156,9 @@ export default function adminPanel(bot, targetChannelId) {
   bot.action('admin_rank_toggle', adminMiddleware, handleAdminRankToggle);
   bot.action('admin_rank_limits', adminMiddleware, handleAdminRankLimits);
   bot.action(/^admin_rank_limit_edit_(.+)$/, adminMiddleware, (ctx) => handleAdminRankLimitEdit(ctx, ctx.match[1].trim()));
+  // Tombol di layar "Edit Rank" (admin_rank_limit_edit_*): aktif/nonaktif & ubah limit (sebelumnya tidak terdaftar -> tombol mati)
+  bot.action(/^admin_rank_toggle_(.+)$/, adminMiddleware, (ctx) => handleAdminRankToggleOne(ctx, ctx.match[1].trim()));
+  bot.action(/^admin_rank_setlimit_(.+)_(confess|hitme|showme)$/, adminMiddleware, (ctx) => handleAdminRankSetLimit(ctx, ctx.match[1].trim(), ctx.match[2], adminInputState));
   bot.action('admin_promote_user', adminMiddleware, (ctx) => handleAdminPromoteUser(ctx, adminInputState));
   bot.action(/^admin_do_promote_(\d+)_(.+)$/, adminMiddleware, (ctx) => handleAdminDoPromote(ctx, ctx.match[1], ctx.match[2]));
 
@@ -194,6 +199,7 @@ export default function adminPanel(bot, targetChannelId) {
 
   // Text input handler
   bot.on('text', async (ctx, next) => {
+    if (!isAdmin(ctx.from.id)) return next();
     if (!adminInputState.has(ctx.from.id)) {
         const handled = await handleAdminBroadcastText(ctx);
         return handled ? null : next();
@@ -267,9 +273,10 @@ export default function adminPanel(bot, targetChannelId) {
             parse_mode: 'Markdown',
             reply_markup: { inline_keyboard: [[{ text: '✅ Ya, Simpan', callback_data: 'admin_rank_create_confirm_yes' }, { text: '❌ Batal', callback_data: 'admin_rank_management' }]] },
         });
+      } else {
+        const handled = await handleAdminInputText(ctx, state, adminInputState);
+        if (!handled) return next();
       }
-
-      // ... (other text handlers like set_max, set_hours etc.)
     } catch (error) {
       console.error('❌ Error in text handler:', error);
       adminInputState.delete(userId);

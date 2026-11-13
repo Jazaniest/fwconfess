@@ -103,7 +103,7 @@ export async function countNewUsers() {
             SUM(CASE WHEN registered_at >= NOW() - INTERVAL 1 DAY THEN 1 ELSE 0 END) AS day1,
             SUM(CASE WHEN registered_at >= NOW() - INTERVAL 7 DAY THEN 1 ELSE 0 END) AS day7,
             SUM(CASE WHEN registered_at >= NOW() - INTERVAL 30 DAY THEN 1 ELSE 0 END) AS day30
-        FROM \`users\`\``,
+        FROM \`users\``,
     );
     return { day1: result.day1 || 0, day7: result.day7 || 0, day30: result.day30 || 0 };
 }

@@ -3,6 +3,7 @@
  * Phase 2: extracted from commands/database.js
  */
 import { db } from '../services/db.js';
+import { configService } from '../services/config.service.js';
 
 // ─── Bot config ─────────────────────────────────────────────────────────────
 
@@ -27,6 +28,9 @@ export async function setConfig(key, value) {
     'INSERT INTO `bot_config` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)',
     [key, value]
   );
+  // Write-through: configService (cache memori) dipakai middleware/fitur lain; tanpa ini nilai baru
+  // baru terbaca setelah bot restart.
+  configService.cache.set(key, value);
 }
 
 // ─── Rank limits ────────────────────────────────────────────────────────────
