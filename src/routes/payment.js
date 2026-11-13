@@ -7,12 +7,8 @@ import * as LeaderboardRepo from '../repositories/leaderboard.repo.js';
 import * as EconomyRepo from '../repositories/economy.repo.js';
 import * as UserRepo from '../repositories/user.repo.js';
 import { processReferralRewards } from '../services/referral.service.js';
+import { COIN_PACKAGES, parseTopupMessage } from '../utils/coin-packages.js';
 
-const COIN_PACKAGES = {
-    'koin_10': { coins: 10, price: 10000 },
-    'koin_50': { coins: 50, price: 45000 },
-    'koin_100': { coins: 100, price: 80000 },
-};
 
 // Header yang dikirim Trakteer berisi token webhook dari dashboard (Integrasi > Webhook).
 export const WEBHOOK_TOKEN_HEADER = 'x-webhook-token';
@@ -54,8 +50,12 @@ export function createPaymentRouter(bot, webhookSecret) {
             const { supporter_message } = payload;
             const isRank = typeof supporter_message === 'string' && supporter_message.startsWith('UPGRADE;');
 
+            const isTopup = typeof supporter_message === 'string' && supporter_message.startsWith('TOPUP;');
+
             if (isRank) {
                 await handleRankPurchase(bot, payload);
+            } else if (isTopup) {
+                await handleCoinTopup(bot, payload);
             } else {
                 await handleDonation(bot, payload);
             }
@@ -193,6 +193,76 @@ async function triggerReferralReward(userId) {
     }
 }
 
+
+/**
+ * Top up koin. supporter_message = TOPUP;{item};{USER_ID}. Idempotent per transaction_id
+ * (klaim di processed_payments sebelum koin ditambah; klaim dilepas bila gagal agar retry Trakteer bisa masuk).
+ */
+async function handleCoinTopup(bot, payload) {
+    console.log('🪙 [TOPUP] Menerima webhook top up koin...');
+    const { supporter_message, price, transaction_id } = payload;
+
+    if (!transaction_id) {
+        console.warn('⚠️ [TOPUP] transaction_id tidak ada, diabaikan.');
+        return;
+    }
+    const parsed = parseTopupMessage(supporter_message);
+    if (!parsed) {
+        console.warn('⚠️ [TOPUP] Format supporter_message tidak valid:', supporter_message);
+        return;
+    }
+    const pkg = COIN_PACKAGES[parsed.item];
+    if (!(parseInt(price) >= pkg.price)) {
+        console.warn(`⚠️ [TOPUP] Harga tidak sesuai untuk '${parsed.item}'. Diharapkan: ${pkg.price}, Diterima: ${price}`);
+        return;
+    }
+
+    let claimed = false;
+    let credited = false;
+    try {
+        const user = await UserRepo.getUserById(parsed.userId);
+        if (!user) {
+            console.warn(`⚠️ [TOPUP] User ${parsed.userId} tidak terdaftar, diabaikan (transaksi ${transaction_id}).`);
+            return;
+        }
+
+        try {
+            await db.query('INSERT INTO `processed_payments` (`transaction_id`, `type`) VALUES (?, ?)', [String(transaction_id), 'coin_topup']);
+            claimed = true;
+        } catch (e) {
+            if (e.code === 'ER_DUP_ENTRY') {
+                console.log(`⏭️ [TOPUP] Duplicate transaction_id: ${transaction_id}`);
+                return;
+            }
+            throw e;
+        }
+
+        credited = await EconomyRepo.addCoins(parsed.userId, pkg.coins, 'topup', `Top up ${pkg.label} (Trakteer ${transaction_id})`);
+        if (!credited) {
+            console.error(`❌ [TOPUP] Gagal menambah koin: user ${parsed.userId}, ${pkg.coins} koin, transaksi ${transaction_id}`);
+            return;
+        }
+
+        try {
+            await bot.telegram.sendMessage(
+                parsed.userId,
+                `✅ *Top Up Berhasil!*
+
++${pkg.coins} koin sudah masuk ke saldo kamu. Cek dengan /saldo.`,
+                { parse_mode: 'Markdown' }
+            );
+        } catch (e) {
+            console.error(`[TOPUP] Notifikasi ke user ${parsed.userId} gagal:`, e.message);
+        }
+    } catch (error) {
+        console.error(`❌ [TOPUP] Gagal memproses top up user ${parsed.userId}:`, error);
+    } finally {
+        // Koin belum masuk: lepas klaim supaya retry dari Trakteer bisa diproses.
+        if (claimed && !credited) {
+            await db.query('DELETE FROM `processed_payments` WHERE `transaction_id` = ?', [String(transaction_id)]).catch(() => {});
+        }
+    }
+}
 
 async function handleDonation(bot, payload) {
     console.log('❤️ [DONATION] Menerima webhook donasi...');

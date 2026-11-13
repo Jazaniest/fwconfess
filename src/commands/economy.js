@@ -1,6 +1,7 @@
 import { Markup } from 'telegraf';
 import * as EconomyRepo from '../repositories/economy.repo.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
+import { COIN_PACKAGES, TRAKTEER_UNIT_IDR, buildTopupMessage } from '../utils/coin-packages.js';
 
 export default function economyCommand(bot) {
   bot.command('saldo', privateChatOnly(), async (ctx) => {
@@ -24,40 +25,31 @@ export default function economyCommand(bot) {
 
   const topupHandler = async (ctx) => {
     const userId = ctx.from.id;
-    const trakteerUrl = process.env.TRAKTEER_URL || 'https://trakteer.id/jzxyzx/tip';
 
-    // Untuk saat ini, hanya pesan statis.
-    // Nanti bisa diintegrasikan dengan payment gateway.
-    const message = `
-*➕ Top Up Koin*\n\n
-Pilih salah satu paket di bawah ini untuk melakukan top up. Kamu akan diarahkan ke halaman Trakteer.
-    `;
+    let baseUrl;
+    try {
+      baseUrl = new URL(process.env.TRAKTEER_URL);
+    } catch {
+      console.error('❌ TRAKTEER_URL tidak diset / tidak valid, top up tidak tersedia.');
+      return ctx.reply('❌ Top up belum tersedia saat ini. Hubungi admin.');
+    }
 
-    // Daftar paket top up
-    const packages = [
-        { label: '10 Koin', price: 10000, coins: 10, item: 'koin_10' },
-        { label: '50 Koin', price: 45000, coins: 50, item: 'koin_50' },
-        { label: '100 Koin', price: 80000, coins: 100, item: 'koin_100' },
-    ];
+    const message = ['*➕ Top Up Koin*', '', 'Pilih salah satu paket di bawah ini untuk melakukan top up. Kamu akan diarahkan ke halaman Trakteer.', '', 'Koin masuk otomatis setelah pembayaran terkonfirmasi.'].join('\n');
 
-    const buttons = packages.map(pkg => {
-        // Buat URL Trakteer dengan parameter khusus untuk top up
-        const url = new URL(trakteerUrl);
-        url.searchParams.set('type', 'topup');
-        url.searchParams.set('tid', userId);
-        url.searchParams.set('item', pkg.item);
-        // Trakteer mungkin mengenali parameter 'price'
-        url.searchParams.set('price', pkg.price);
-        return [Markup.button.url(`💰 ${pkg.label} - Rp ${pkg.price / 1000}rb`, url.toString())];
+    // Sama dengan pembelian rank: jumlah (quantity) = harga / 1000, user & paket di supporter_message.
+    const buttons = Object.entries(COIN_PACKAGES).map(([item, pkg]) => {
+      const url = new URL(baseUrl);
+      url.searchParams.set('quantity', pkg.price / TRAKTEER_UNIT_IDR);
+      url.searchParams.set('supporter_message', buildTopupMessage(item, userId));
+      url.searchParams.set('step', '2');
+      return [Markup.button.url(`💰 ${pkg.label} - Rp ${pkg.price / 1000}rb`, url.toString())];
     });
 
     buttons.push([Markup.button.callback('Kembali', 'saldo_back')]);
 
     await ctx.reply(message, {
-        parse_mode: 'Markdown',
-        reply_markup: {
-            inline_keyboard: buttons
-        }
+      parse_mode: 'Markdown',
+      reply_markup: { inline_keyboard: buttons }
     });
   };
 
