@@ -4,12 +4,12 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 
 | Fitur | File:baris | Dependensi | Prioritas | Status | Catatan |
 |---|---|---|---|---|---|
-| Bootstrap server + keep-alive | server.js:52, 46 | Express, bot | P1 | unverified | Mode webhook di server.js:57-64 |
-| Middleware session/maintenance/ban/badge | src/bot.js:36-39 | DB, config | P1 | broken | tabel `user_bans` belum ada (ban middleware / `getActiveBan`, ban.repo.js:30) |
+| Bootstrap server + keep-alive | server.js:52, 46 | Express, bot | P1 | unverified | Mode webhook di server.js:57-64. Rakitan bot kini `setupBot(bot)` di src/bot.js (dites); `startBot()` (setMyCommands, cron, polling) belum dites |
+| Middleware session/maintenance/ban/badge | src/bot.js:36-39; src/middleware/*.js | DB, config | P1 | verified | 34 test di tests/features/bot-router.test.js (6 gagal di kode lama). Lihat "Verifikasi rakitan bot" |
 | /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | verified | 36 test di tests/features/start.test.js. Lihat "Verifikasi /start" |
 | Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | verified | 23 test di tests/features/register.test.js lulus (alur penuh, input bermasalah, kode referral dari /start). Lihat "Verifikasi registrasi". Produksi: kolom `users.referrer_id` harus ada |
 | Kirim menfess (btn_confess, /menfess, /cancel) | src/commands/confess.js:37,86; start.js:94 | DB, channel Telegram | P1 | verified | Tombol -> teks -> DB -> grup diskusi -> channel -> tombol, diuji 50 test (tests/features/confess.test.js, tests/repositories/confession.repo.test.js) dengan Telegram di-stub. Belum diuji: command `/menfess` (start.js:94), pengiriman ke Telegram asli. Pertanyaan terbuka 1-5 dan 7 sudah diputuskan & diperbaiki (lihat "Keputusan menfess"); #6 (escape Markdown) dites manual oleh pemilik, belum dikonfirmasi |
-| Router teks global (chat/register/confess/profil) | src/bot.js:59,62 | DB | P1 | unverified | Urutan handler `bot.on('text')` kritis |
+| Router teks global (chat/register/confess/profil) | src/bot.js setupBot | DB | P1 | verified | Prioritas: edit origin > chat anonim > registrasi > menfess > daget. Lihat "Verifikasi rakitan bot". Daget masih broken |
 | Komentar menfess | src/handlers/comment/comment.js:156 | DB, grup diskusi | P1 | verified (sebagian) | 13 test di tests/features/comment.test.js lulus; lint `no-unreachable` (catch di stub `findConfessionAuthor`/`getCommentStats`) diperbaiki. Lihat "Verifikasi komentar". Belum diuji di Telegram asli (format URL) |
 | Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | verified | 51 test di tests/features/showme.test.js lulus. Tombol dari menfess kini memakai channel_message_id. Lihat "Verifikasi Show Me" & "Keputusan Show Me" |
 | Lapor konten | src/handlers/report/report.js:33,81,114 | DB | P2 | unverified | `targetChannelId` tidak dipakai (lint:17) |
@@ -27,7 +27,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Webhook iklan selesai | src/routes/adWebhook.js:8 | DB, API eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada; kolom `users.free_menfess_balance` belum ada |
 | Leaderboard | src/commands/leaderboard.js:33,68 | DB | P2 | unverified | |
 | Cron reset mingguan | src/bot.js:129; src/jobs/weekly-reset.js | DB, Telegram | P2 | unverified | |
-| Cron bersih sesi chat/request | src/bot.js:137 | DB | P2 | unverified | |
+| Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
 | Daget (bagi-bagi koin) | src/handlers/daget.js:173-254 | DB, ekonomi | P2 | broken | tabel `dagetan`/`daget_winners` ada tapi kolom beda dengan kode (`title`, `ranks`, `created_by`, `drawn_at`, `telegram_id`, `username` belum ada; `message_id`, `creator_id`, `amount` NOT NULL tak diisi). Variabel `winnerCount`, `pool` tidak dipakai (lint:295) |
 | Donasi (/donasi) | src/handlers/donasi/donasi.js:55,60,65 | API/DB (Trakteer) | P3 | unverified | Terdaftar DUA kali: src/bot.js:53 dan server.js:111, handler dobel; `totalAmount`/`totalCount` tidak dipakai |
 | Cari tag (/caritagar, /tag) | src/commands/search.js:15 | DB | P3 | unverified | |
@@ -275,3 +275,13 @@ Test: tests/features/admin-panel.test.js (29 test). Seluruh suite: 16 file / 393
 - Banyak handler admin tidak menjawab callback (`answerCbQuery`) -> indikator loading di klien bertahan beberapa detik; fungsi tetap jalan.
 - `admin_rank_toggle_*` hanya mengubah `is_active` (lewat `updateRankLimit` kolom confess); tidak dites efeknya pada pembelian rank.
 - Belum diperiksa: broadcast, laporan, statistik (isi), CRUD definisi rank, detail user & ban dari daftar user (hanya dipastikan menu terbuka tanpa error).
+
+## Verifikasi rakitan bot (middleware + router teks)
+Test: `tests/features/bot-router.test.js` (34 test, `setupBot()` asli + MySQL test, Telegram di-stub). Suite penuh: 17 file / 427 test lulus. 6 test gagal di kode lama.
+Perubahan `src/`:
+- `src/bot.js`: logika rakitan dipindah ke `export function setupBot(bot)` (agar bisa dites); `startBot()` memanggilnya. `bot.catch` pindah ke `startBot`. Cron "pembersihan tiap 60 menit" dihapus: memanggil `RequestManager.cleanupExpiredRequests()` yang tidak ada (selalu TypeError); pembersihan sudah jalan tiap 5 menit lewat `setupCleanup` di hitme.js. Panggilan kedua `handleOriginText(ctx, () => {})` di router dibuang (tak berefek).
+- `middleware/admin-auth.js`: `isAdmin(undefined)` melempar TypeError untuk update tanpa pengirim (channel_post dll.) bila ADMIN_ID diset; kini mengembalikan false.
+- `middleware/maintenance.js`: membalas SETIAP pesan anggota di grup saat maintenance (spam); kini hanya membalas di chat pribadi, callback dijawab alert, promise di-await dan error ditelan.
+- `middleware/badge-enforcer.js`: `ctx.setChatAdministratorCustomTitle(title)` salah argumen (Telegraf butuh `(userId, title)`), jadi badge tidak pernah terpasang; diperbaiki.
+Tidak dites: `startBot()` (setMyCommands, setChatMenuButton, cron mingguan, SIGINT), mode webhook di server.js, perilaku badge di Telegram asli (bot harus admin yang mempromosikan user; kalau tidak API menolak 400).
+Catatan: `getChatMember` + query DB berjalan untuk setiap pesan teks di grup (biaya per pesan); dibiarkan.

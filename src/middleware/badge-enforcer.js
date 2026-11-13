@@ -26,13 +26,14 @@ export function badgeEnforcer() {
         const newTitle = `${activeBadge.badge_icon} ${activeBadge.badge_title}`;
         // Hanya update jika title berbeda, untuk menghindari panggilan API yang tidak perlu
         if (currentTitle !== newTitle) {
-          await ctx.setChatAdministratorCustomTitle(newTitle);
+          // Telegraf: ctx.setChatAdministratorCustomTitle(userId, title) - chat id diisi otomatis
+          await ctx.setChatAdministratorCustomTitle(userId, newTitle);
           console.log(`🎖️ Badge '${newTitle}' diterapkan untuk user ${userId} di chat ${chatId}.`);
         }
       } else {
         // Jika tidak ada badge aktif tapi ada custom title, hapus
         if (currentTitle !== '') {
-          await ctx.setChatAdministratorCustomTitle('');
+          await ctx.setChatAdministratorCustomTitle(userId, '');
           console.log(`🚫 Badge dihapus untuk user ${userId} di chat ${chatId}.`);
         }
       }

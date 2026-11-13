@@ -8,7 +8,9 @@
  */
 export function isAdmin(userId) {
   const adminId = process.env.ADMIN_ID;
-  return adminId && userId.toString() === adminId.toString();
+  // Update tanpa pengirim (channel_post, poll, dll.) memberi userId undefined.
+  if (!adminId || userId === undefined || userId === null) return false;
+  return userId.toString() === adminId.toString();
 }
 
 /**

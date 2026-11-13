@@ -18,29 +18,19 @@ import searchCommand from './commands/search.js';
 import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
 import watchAdCommand from './commands/watchAd.js';
-import { ChatManager } from './handlers/chat/chat-manager.js';
-import { RequestManager } from './handlers/chat/request-manager.js';
 
 
 dotenv.config();
 
-export async function startBot() {
-  await configService.init();
-  const token = process.env.BOT_TOKEN;
-  if (!token) {
-    console.error('Error: BOT_TOKEN tidak ditemukan di environment variables.');
-    process.exit(1);
-  }
-
-  const bot = new Telegraf(token);
+/**
+ * Pasang middleware, command, dan router teks ke bot. Dipisah dari startBot()
+ * supaya bisa dites tanpa token asli, setMyCommands, atau cron.
+ */
+export function setupBot(bot) {
   bot.use(session({ defaultSession: () => ({}) }));
   bot.use(maintenanceMode());
   bot.use(createBanMiddleware());
   bot.use(badgeEnforcer());
-
-  bot.catch((err, ctx) => {
-    console.error(`❌ Bot error for update ${ctx.update?.update_id}:`, err.message);
-  });
 
   // Registrasi semua command dan handler
   const hitMe = hitMeCommand(bot);
@@ -78,11 +68,26 @@ export async function startBot() {
       const handled = await daget.handleDagetText(ctx);
       if (handled) return;
     }
-    const originHandled = await handleOriginText(ctx, () => {});
-    if (originHandled) return;
-
+    // Edit origin sudah ditangani oleh bot.on('text', handleOriginText) di atas.
     return next();
   });
+
+  return { chatManager, register, confess, daget };
+}
+
+export async function startBot() {
+  await configService.init();
+  const token = process.env.BOT_TOKEN;
+  if (!token) {
+    console.error('Error: BOT_TOKEN tidak ditemukan di environment variables.');
+    process.exit(1);
+  }
+
+  const bot = new Telegraf(token);
+  bot.catch((err, ctx) => {
+    console.error(`❌ Bot error for update ${ctx.update?.update_id}:`, err.message);
+  });
+  setupBot(bot);
 
   await bot.telegram.setMyCommands([
     {
@@ -134,17 +139,9 @@ export async function startBot() {
   console.log('🗓️ Job reset mingguan telah dijadwalkan setiap Senin pukul 00:01.');
 
 
-  // [BARU] Jadwalkan pembersihan sesi chat dan request
-  schedule.scheduleJob('*/60 * * * *', async () => {
-      console.log('⏰ Menjalankan job pembersihan sesi chat dan request...');
-      try {
-        await ChatManager.cleanupInactiveSessions();
-        await RequestManager.cleanupExpiredRequests();
-      } catch(e) {
-        console.error("Gagal menjalankan cleanup job:", e);
-      }
-  });
-  console.log('🗓️ Job pembersihan sesi & request telah dijadwalkan setiap 60 menit.');
+  // Pembersihan sesi chat & request hit me dijalankan tiap 5 menit oleh setupCleanup()
+  // di src/commands/hitme.js. (Cron lama memanggil RequestManager.cleanupExpiredRequests
+  // yang tidak ada, jadi selalu gagal.)
 
 
   // Graceful shutdown
