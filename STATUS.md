@@ -23,8 +23,8 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Webhook pembayaran Trakteer | src/routes/payment.js:35 | payment, DB | P1 | verified (secret + idempotensi) | Secret aktif lagi (fail closed), donasi & rank idempoten, 15 test di tests/features/payment.test.js. Masih: tabel `referral_payouts` & kolom `users.referrer_id` belum ada (referral di payment gagal diam-diam); `COIN_PACKAGES`, `EconomyRepo`, `LeaderboardRepo` tidak dipakai. Lihat "Perbaikan keamanan webhook" |
 | Top-up koin via webhook | src/routes/payment.js handleCoinTopup | payment, ekonomi | P1 | implemented (belum diuji dengan Trakteer asli) | Format `TOPUP;{item};{userId}` di supporter_message (sama pola dengan UPGRADE). Lihat "Top up koin" |
 | Rank (/rank, beli dengan koin) | src/commands/rank.js | DB, ekonomi | P2 | verified | 25 test di tests/features/rank.test.js (13 gagal di kode lama). Lihat "Verifikasi rank". Beli via Rupiah = webhook (payment.test.js) |
-| Tonton iklan (/tontoniklan) | src/commands/watchAd.js:13 | DB, API iklan eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada di schema.sql (hanya di migrations/001; applySchema tidak membaca migrations). SQL langsung di command (watchAd.js:43,74), menyalahi konvensi. `Markup` tidak dipakai |
-| Webhook iklan selesai | src/routes/adWebhook.js:8 | DB, API eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada; kolom `users.free_menfess_balance` belum ada |
+| Tonton iklan (/tontoniklan) | src/commands/watchAd.js; src/repositories/ad.repo.js | DB, situs iklan eksternal | P2 | verified | 41 test di tests/features/watch-ad.test.js (20 gagal di kode lama). Lihat "Verifikasi tonton iklan". Produksi: migrations/001 harus sudah dijalankan |
+| Webhook iklan selesai | src/routes/adWebhook.js | DB, API eksternal | P2 | verified | Tercakup di watch-ad.test.js (secret, token, klaim ganda/paralel, batas harian saat klaim, atomik). Situs iklan asli belum dicoba |
 | Leaderboard | src/commands/leaderboard.js; src/repositories/leaderboard.repo.js | DB | P2 | verified | 34 test di tests/features/leaderboard.test.js (14 gagal di kode lama). Lihat "Verifikasi leaderboard". "Top Donatur" disembunyikan (donasi tidak dicatat) |
 | Cron reset mingguan | src/bot.js; src/jobs/weekly-reset.js | DB, Telegram | P2 | verified (job) | `runWeeklyReset` dites langsung (badge + pengumuman, pergantian tahun). Penjadwalan cron di `startBot()` ('1 0 * * 1') belum dites |
 | Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
@@ -331,3 +331,18 @@ Catatan / terbuka:
 4. Reset tidak idempoten: job dijalankan dua kali (mis. restart tepat setelah Senin 00:01) mengumumkan dua kali.
 5. Badge: satu per user (menang di dua kategori -> yang terakhir menimpa); tampil di grup hanya jika bot admin dengan hak ubah title.
 6. Cron di `startBot()` belum dites.
+
+## Verifikasi tonton iklan (+ webhook iklan selesai)
+Test: `tests/features/watch-ad.test.js` (41 test; `watchAdCommand` + `createAdWebhookRouter` asli, MySQL test, supertest). Suite penuh: 21 file / 589 test lulus; lint 0 error.
+Perubahan `src/`:
+- Baru `repositories/ad.repo.js` (SQL tidak lagi di command/route; fungsi menerima koneksi transaksi).
+- **Batas harian bisa dilewati:** batas hanya dicek saat token DIMINTA (menghitung tontonan selesai). User bisa meminta banyak token lalu menyelesaikan semuanya: tes membuktikan 6 token = 6 hadiah di kode lama. Kini batas dicek ulang saat KLAIM di dalam transaksi, setelah mengunci baris user (`FOR UPDATE`) supaya klaim paralel berjalan serial. Batas yang diubah admin berlaku untuk token yang sudah terbit.
+- **Tidak atomik:** `incrementFreeMenfessBalance` memakai koneksi pool lain di luar transaksi; jika pencatatan riwayat gagal, saldo sudah bertambah tetapi token tetap `pending` -> bisa diklaim lagi. Kini token, saldo, riwayat satu transaksi.
+- Secret dibandingkan dengan `!==` -> `isValidWebhookToken` (waktu-konstan, fail closed). Tanpa body JSON, `req.body` undefined membuat 500 -> 401. Token non-string (objek/array) membuat query aneh/500 -> 400 (format hex <= 64). Token tidak lagi ditulis ke log (sebelumnya token klaim tercetak di log bot).
+- Fitur dimatikan admin: webhook menolak (403) walau token sudah terbit.
+- `/tontoniklan`: user belum terdaftar kini ditolak; URL dibangun dengan `URL` (query yang sudah ada tidak rusak, URL tak valid -> pesan konfigurasi); config batas rusak (`abc`, `-5`) memakai default 3 (sebelumnya NaN = tanpa batas / batas negatif).
+Catatan / terbuka:
+1. Tidak ada waktu tonton minimal: situs iklan bisa memanggil webhook seketika; keamanan bergantung pada situs eksternal (secret dibagi).
+2. `ad_view_tokens` yang kedaluwarsa tidak pernah dibersihkan (status tidak diubah ke `expired`).
+3. Saldo gratis dipakai di confession.handler (tercakup confess.test.js); pengurangan setelah kirim bisa terpakai dua kali pada dua pesan bersamaan (tidak diubah).
+4. Panel admin (`admin_ad_toggle_feature`, set batas harian) tercakup di start.test.js / admin-panel.test.js.

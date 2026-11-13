@@ -3,11 +3,28 @@
  *
  * Mengizinkan user menonton iklan untuk mendapatkan menfess gratis.
  */
-import { Markup } from 'telegraf';
-import { db } from '../services/db.js';
 import { configService } from '../services/config.service.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
+import * as UserRepo from '../repositories/user.repo.js';
+import * as AdRepo from '../repositories/ad.repo.js';
 import crypto from 'crypto';
+
+/** Batas tontonan per hari; nilai config rusak/negatif memakai default 3. */
+export function getDailyLimit() {
+  const n = parseInt(configService.get('ads_watch_daily_limit', '3'), 10);
+  return Number.isInteger(n) && n >= 0 ? n : 3;
+}
+
+/** Gabungkan URL situs iklan dengan token tanpa merusak query yang sudah ada. null jika URL tidak valid. */
+function buildAdUrl(base, token) {
+  try {
+    const url = new URL(base);
+    url.searchParams.set('token', token);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
 
 export default function watchAdCommand(bot) {
   bot.command('tontoniklan', privateChatOnly('Fitur ini hanya tersedia di chat pribadi.'), async (ctx) => {
@@ -19,34 +36,32 @@ export default function watchAdCommand(bot) {
         return ctx.reply('Fitur tonton iklan sedang tidak tersedia saat ini.');
       }
 
-      // 2. Cek batas harian
-      const dailyLimit = parseInt(configService.get('ads_watch_daily_limit', '3'), 10);
-      const todayCount = await countTodayViews(userId);
+      // 2. User harus terdaftar
+      if (!(await UserRepo.getUserById(userId))) {
+        return ctx.reply('❌ Kamu belum terdaftar. Ketik /register untuk mendaftar.');
+      }
+
+      // 3. Cek batas harian
+      const dailyLimit = getDailyLimit();
+      const todayCount = await AdRepo.countTodayViews(userId);
 
       if (todayCount >= dailyLimit) {
         return ctx.reply(`Kamu sudah mencapai batas harian (${dailyLimit}x) untuk menonton iklan. Coba lagi besok ya.`);
       }
 
-      // 3. Buat token unik
+      // 4. Buat token unik + URL
       const token = crypto.randomBytes(20).toString('hex');
-      const adWebsiteUrl = process.env.AD_WEBSITE_URL;
-
-      if (!adWebsiteUrl) {
-          console.error('❌ AD_WEBSITE_URL tidak diatur di .env');
-          return ctx.reply('Terjadi kesalahan konfigurasi. Hubungi admin.');
+      const fullUrl = process.env.AD_WEBSITE_URL ? buildAdUrl(process.env.AD_WEBSITE_URL, token) : null;
+      if (!fullUrl) {
+        console.error('❌ AD_WEBSITE_URL tidak diatur / tidak valid di .env');
+        return ctx.reply('Terjadi kesalahan konfigurasi. Hubungi admin.');
       }
 
-      const fullUrl = `${adWebsiteUrl}?token=${token}`;
+      // 5. Simpan token ke database (berlaku 10 menit)
+      await AdRepo.createViewToken(userId, token);
+      console.log(`🎬 [AD_WATCH] User ${userId} meminta link iklan.`);
 
-      // 4. Simpan token ke database (berlaku 10 menit)
-      await db.query(
-        'INSERT INTO `ad_view_tokens` (`token`, `user_id`, `expires_at`) VALUES (?, ?, NOW() + INTERVAL 10 MINUTE)',
-        [token, userId]
-      );
-
-      console.log(`🎬 [AD_WATCH] User ${userId} meminta link iklan. Token: ${token}`);
-
-      // 5. Kirim URL ke pengguna
+      // 6. Kirim URL ke pengguna
       await ctx.reply(
         '🎁 Dapatkan 1 menfess gratis!\n\nKlik tombol di bawah untuk menonton berita/iklan. Setelah selesai, hadiah akan otomatis masuk.',
         {
@@ -63,16 +78,4 @@ export default function watchAdCommand(bot) {
       return ctx.reply('Terjadi kesalahan. Silakan coba lagi nanti.');
     }
   });
-}
-
-/**
- * Menghitung berapa kali user telah menonton iklan hari ini.
- * @param {number} userId
- */
-async function countTodayViews(userId) {
-  const [[{ count }]] = await db.query(
-    "SELECT COUNT(*) as count FROM `ad_view_history` WHERE `user_id` = ? AND `viewed_at` >= CURDATE()",
-    [userId]
-  );
-  return count;
 }
