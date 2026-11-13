@@ -18,7 +18,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Chat anonim (endchat, end_chat, continue) | src/commands/hitme.js:289-309 | DB | P1 | verified | Relay pesan, /endchat, tombol end_chat_<id>, cleanup sesi tak aktif. Router teks di src/bot.js belum dites (butuh startBot) |
 | Reveal identitas | src/handlers/chat/reveal-manager.js | DB | P2 | verified | Dipindah ke `anonymous_chats` (kolom `reveal_requested_by`, `revealed_at`); 20 test di tests/features/reveal.test.js. **Produksi perlu migrasi 004.** Lihat "Reveal identitas (dipindah)" |
 | Command debug chat (chatstatus, forceend, debugchat, syncsessions, forceuser, force_cleanup) | src/commands/hitme.js:350-431 | DB | P3 | verified | Dibatasi `ADMIN_ID` (env). Tercakup di hitme.test.js |
-| Profil + edit + privasi | src/commands/profile.js:22-64 | DB | P2 | broken | kolom `users.confession_count`, `referrer_id`, `free_menfess_balance` belum ada (user.repo.js:9,22; profile.js:42) |
+| Profil + edit + privasi | src/commands/profile.js; src/handlers/profile.handler.js | DB | P2 | verified | 46 test di tests/features/profile.test.js (30 gagal di kode lama). Lihat "Verifikasi profil + privasi" |
 | Saldo / topup | src/commands/economy.js:6,64,65,70 | DB, payment (Trakteer) | P1 | verified (belum dicoba di Trakteer asli) | 36 test di tests/features/topup.test.js. Lihat "Top up koin" |
 | Webhook pembayaran Trakteer | src/routes/payment.js:35 | payment, DB | P1 | verified (secret + idempotensi) | Secret aktif lagi (fail closed), donasi & rank idempoten, 15 test di tests/features/payment.test.js. Masih: tabel `referral_payouts` & kolom `users.referrer_id` belum ada (referral di payment gagal diam-diam); `COIN_PACKAGES`, `EconomyRepo`, `LeaderboardRepo` tidak dipakai. Lihat "Perbaikan keamanan webhook" |
 | Top-up koin via webhook | src/routes/payment.js handleCoinTopup | payment, ekonomi | P1 | implemented (belum diuji dengan Trakteer asli) | Format `TOPUP;{item};{userId}` di supporter_message (sama pola dengan UPGRADE). Lihat "Top up koin" |
@@ -297,3 +297,20 @@ Pertanyaan terbuka (tidak diubah):
 3. Rank tidak punya masa berlaku (permanen); migrasi 002 (`ranks`, `rank_expires_at`) tidak terhubung ke kode.
 4. Nama rank dengan karakter Markdown (`_`, `*`) merusak pesan menu (parse_mode Markdown); nama rank dibuat admin.
 5. Saldo kurang: pesan hanya menyuruh top up, tanpa tombol Top Up.
+
+## Verifikasi profil + privasi
+Test: `tests/features/profile.test.js` (46 test; `profileCommand` + `confessCommand` asli, MySQL test). Suite penuh: 19 file / 513 test lulus.
+Bug yang diperbaiki:
+- **Toggle privasi tidak pernah berfungsi:** `setPrivacyField` (user.repo.js) menulis `` `\${field}` `` sebagai nama kolom harfiah -> SQL error. Kini benar; privasi terbukti memengaruhi pesan menfess di channel (hide username/gender/origin -> `xxxxx`).
+- `/profile` dan tombol Profile menampilkan dua tampilan berbeda (command tanpa limit/referral, tombol tanpa origin/gender/achievement). Disatukan di `showProfile` (superset); `/profile` memakainya.
+- `/profile` dan semua aksi edit/privasi bisa dipakai di grup (data pribadi tampil di grup, mode edit origin bisa dipicu). Kini `privateChatOnly`.
+- Referral dibatasi rank: perbandingan `rank !== 'Member'` (huruf besar) padahal rank di DB `member` -> member dianggap boleh refer. Kini case-insensitive.
+- User belum terdaftar: `getTotalUserConfessions` melempar TypeError; `setGender`/`askOrigin`/`togglePrivacy` diam-diam "berhasil". Kini pesan "belum terdaftar".
+- Edit origin: tanpa batas panjang (kini maks 100 seperti registrasi), teks "/perintah" dan teks dari grup bisa tersimpan sebagai origin, balasan memakai Markdown dengan input user (karakter `_ * [` membuat balasan gagal setelah DB berubah) -> teks polos. Teks profil kini meng-escape username/origin/gender/judul achievement.
+- `set_gender_*` menerima nilai apa pun -> hanya male/female/other.
+- Pengecekan membership gagal tidak menjawab callback (spinner menggantung) -> dijawab.
+- Stub kosong `btn_back_to_start` dibuang.
+Belum / catatan:
+- `formatConfessionMessage` (formatters.js) tidak meng-escape `gender`/`origin` saat dikirim dengan parse_mode Markdown; origin berisi `_`/`*` bisa membuat kirim ke channel ditolak Telegram (tidak bisa dites dengan stub; lihat juga pertanyaan #6 menfess). Batas panjang kini 100, tapi karakter tidak dibatasi.
+- `pendingOriginEdit` hanya di memori (hilang saat restart) dan tidak kedaluwarsa.
+- Tombol "Menu Utama" (`back_to_main`) diuji di start.test.js, bukan di sini.

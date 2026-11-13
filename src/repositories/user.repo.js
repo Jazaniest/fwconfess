@@ -123,11 +123,11 @@ export async function getBannedUsersCount() {
 }
 
 export async function getTotalUserConfessions(telegramId) {
-  const [[{ total }]] = await db.query(
+  const [rows] = await db.query(
     'SELECT confession_count AS total FROM `users` WHERE `telegram_id` = ?',
     [telegramId]
   );
-  return total;
+  return rows[0]?.total ?? 0;
 }
 
 export async function getTopUsersByAction(actionType, limit = 5) {
@@ -156,7 +156,7 @@ export async function setPrivacyField(telegramId, field, value) {
   const allowed = ['hide_username', 'hide_gender', 'hide_origin'];
   if (!allowed.includes(field)) throw new Error('Invalid privacy field');
   await db.query(
-    `UPDATE \`users\` SET \`\${field}\` = ? WHERE \`telegram_id\` = ?`,
+    `UPDATE \`users\` SET \`${field}\` = ? WHERE \`telegram_id\` = ?`,
     [value, telegramId]
   );
 }

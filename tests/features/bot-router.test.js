@@ -110,7 +110,7 @@ describe('rakitan bot: middleware + router teks', () => {
       await click(bot, 'edit_origin', A);
       await say(bot, 'Surabaya', A);
       expect((await q('SELECT origin FROM users WHERE telegram_id = ?', [A]))[0].origin).toBe('Surabaya');
-      expect(texts(bot, A).at(-1)).toMatch(/Origin berhasil diubah ke \*Surabaya\*/);
+      expect(texts(bot, A).at(-1)).toMatch(/Origin berhasil diubah ke Surabaya/);
 
       await click(bot, 'edit_origin', A);
       await say(bot, '-', A);
