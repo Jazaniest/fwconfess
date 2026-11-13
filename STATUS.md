@@ -22,7 +22,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Saldo / topup | src/commands/economy.js:6,64,65,70 | DB, payment (Trakteer) | P1 | verified (belum dicoba di Trakteer asli) | 36 test di tests/features/topup.test.js. Lihat "Top up koin" |
 | Webhook pembayaran Trakteer | src/routes/payment.js:35 | payment, DB | P1 | verified (secret + idempotensi) | Secret aktif lagi (fail closed), donasi & rank idempoten, 15 test di tests/features/payment.test.js. Masih: tabel `referral_payouts` & kolom `users.referrer_id` belum ada (referral di payment gagal diam-diam); `COIN_PACKAGES`, `EconomyRepo`, `LeaderboardRepo` tidak dipakai. Lihat "Perbaikan keamanan webhook" |
 | Top-up koin via webhook | src/routes/payment.js handleCoinTopup | payment, ekonomi | P1 | implemented (belum diuji dengan Trakteer asli) | Format `TOPUP;{item};{userId}` di supporter_message (sama pola dengan UPGRADE). Lihat "Top up koin" |
-| Rank (/rank, beli dengan koin) | src/commands/rank.js:57,59,64 | DB, ekonomi | P2 | unverified | Rank subscription: migrations/002 |
+| Rank (/rank, beli dengan koin) | src/commands/rank.js | DB, ekonomi | P2 | verified | 25 test di tests/features/rank.test.js (13 gagal di kode lama). Lihat "Verifikasi rank". Beli via Rupiah = webhook (payment.test.js) |
 | Tonton iklan (/tontoniklan) | src/commands/watchAd.js:13 | DB, API iklan eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada di schema.sql (hanya di migrations/001; applySchema tidak membaca migrations). SQL langsung di command (watchAd.js:43,74), menyalahi konvensi. `Markup` tidak dipakai |
 | Webhook iklan selesai | src/routes/adWebhook.js:8 | DB, API eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada; kolom `users.free_menfess_balance` belum ada |
 | Leaderboard | src/commands/leaderboard.js:33,68 | DB | P2 | unverified | |
@@ -285,3 +285,15 @@ Perubahan `src/`:
 - `middleware/badge-enforcer.js`: `ctx.setChatAdministratorCustomTitle(title)` salah argumen (Telegraf butuh `(userId, title)`), jadi badge tidak pernah terpasang; diperbaiki.
 Tidak dites: `startBot()` (setMyCommands, setChatMenuButton, cron mingguan, SIGINT), mode webhook di server.js, perilaku badge di Telegram asli (bot harus admin yang mempromosikan user; kalau tidak API menolak 400).
 Catatan: `getChatMember` + query DB berjalan untuk setiap pesan teks di grup (biaya per pesan); dibiarkan.
+
+## Verifikasi rank (/rank, beli dengan koin)
+Test: `tests/features/rank.test.js` (25 test; `rankCommand` asli + MySQL test). Suite penuh: 18 file / 452 test lulus.
+Perbaikan `src/`:
+- `commands/rank.js`: user belum terdaftar kini dapat ajakan /register (sebelumnya `getWallet` melempar FK -> "Terjadi kesalahan"); `TRAKTEER_URL` tidak valid tidak lagi merusak seluruh menu (tombol URL dilewati); rank tanpa harga tidak ditampilkan, rank tanpa harga koin/Rupiah hanya punya tombol yang relevan (`price_idr` null/0 tidak lagi membuat `toLocaleString` error / quantity 0); aksi `buy_rank_coin_*` kini cek flag `feature_rank_purchase_enabled` (tombol lama tetap bisa beli saat fitur dimatikan), cek user terdaftar, tolak rank tanpa harga koin (sebelumnya "Gagal" menyesatkan) dan tolak membeli rank yang sudah dimiliki (sebelumnya koin terpotong tanpa efek).
+- `repositories/economy.repo.js` `purchaseRankWithCoins`: baris user dikunci (`SELECT ... FOR UPDATE`) lalu rank dicek di dalam transaksi; klik ganda cepat dengan saldo cukup dua kali sebelumnya memotong dua kali. Kini yang kedua melempar `RANK_NOT_CHANGED` -> rollback -> pesan "tidak ada koin yang dipotong lagi".
+Pertanyaan terbuka (tidak diubah):
+1. **Downgrade berbayar:** user ber-rank tinggi bisa membeli rank lebih rendah dengan koin (rank turun, koin terpotong). Perlu aturan urutan rank?
+2. **Reward referral untuk pembelian koin:** `triggerReferralReward` hanya dipanggil dari webhook Rupiah (payment.js). Pembelian rank dengan koin tidak memicunya. Sesuai docs/02 ("pembelian rank pertama" di handleRankPurchase) atau perlu juga?
+3. Rank tidak punya masa berlaku (permanen); migrasi 002 (`ranks`, `rank_expires_at`) tidak terhubung ke kode.
+4. Nama rank dengan karakter Markdown (`_`, `*`) merusak pesan menu (parse_mode Markdown); nama rank dibuat admin.
+5. Saldo kurang: pesan hanya menyuruh top up, tanpa tombol Top Up.

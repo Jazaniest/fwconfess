@@ -11,6 +11,21 @@ async function getAvailableRanks() {
     return rows;
 }
 
+/** Tautan Trakteer untuk beli rank dengan Rupiah; null jika harga kosong atau TRAKTEER_URL tidak valid. */
+function buildRankPaymentUrl(rank, userId) {
+    const priceIdr = Number(rank.price_idr);
+    if (!(priceIdr > 0)) return null;
+    try {
+        const url = new URL(process.env.TRAKTEER_URL);
+        url.searchParams.set('quantity', priceIdr / 1000);
+        url.searchParams.set('supporter_message', `UPGRADE;${rank.rank};${userId}`);
+        url.searchParams.set('step', '2');
+        return url.toString();
+    } catch {
+        return null;
+    }
+}
+
 export default function rankCommand(bot) {
     const showRankMenu = async (ctx) => {
         if (!configService.isFeatureEnabled('rank_purchase')) {
@@ -18,11 +33,18 @@ export default function rankCommand(bot) {
         }
         try {
             const userId = ctx.from.id;
-            const [user, ranks, wallet] = await Promise.all([
-                UserRepo.getUserById(userId),
+            // User dicek dulu: getWallet membuat dompet baru (FK ke users) dan gagal untuk user tak terdaftar.
+            const user = await UserRepo.getUserById(userId);
+            if (!user) {
+                return ctx.reply('❌ Kamu belum terdaftar. Ketik /register untuk mendaftar.');
+            }
+            const [allRanks, wallet] = await Promise.all([
                 getAvailableRanks(),
                 EconomyRepo.getWallet(userId)
             ]);
+
+            // Rank tanpa harga sama sekali tidak dijual.
+            const ranks = allRanks.filter(r => Number(r.price_coins) > 0 || Number(r.price_idr) > 0);
 
             // Fallback for user without rank
             const currentUserRank = user.rank || 'member';
@@ -30,22 +52,22 @@ export default function rankCommand(bot) {
             let message = `🏆 *Pusat Peningkatan Rank*\n\nRank kamu saat ini: *${currentUserRank.charAt(0).toUpperCase() + currentUserRank.slice(1)}*\nSaldo Koin: *${wallet.balance} 🪙*\n\nPilih rank di bawah untuk mendapatkan keuntungan lebih!\n\n`;
 
             ranks.forEach(rank => {
+                const prices = [];
+                if (Number(rank.price_coins) > 0) prices.push(`${rank.price_coins} 🪙`);
+                if (Number(rank.price_idr) > 0) prices.push(`Rp ${Number(rank.price_idr).toLocaleString('id-ID')}`);
                 message += `*${rank.rank.charAt(0).toUpperCase() + rank.rank.slice(1)}* - ${rank.max_count}x menfess\n`;
-                message += `Harga: ${rank.price_coins} 🪙 atau Rp ${rank.price_idr.toLocaleString('id-ID')}\n\n`;
+                message += `Harga: ${prices.join(' atau ')}\n\n`;
             });
 
             const buttons = ranks.map(rank => {
-                const trakteerUrl = new URL(process.env.TRAKTEER_URL);
-                const quantity = rank.price_idr / 1000;
-                const supporterMessage = `UPGRADE;${rank.rank};${userId}`;
-                trakteerUrl.searchParams.set('quantity', quantity);
-                trakteerUrl.searchParams.set('supporter_message', supporterMessage);
-                trakteerUrl.searchParams.set('step', '2');
-                return [
-                    Markup.button.callback(`Beli ${rank.rank} (${rank.price_coins} 🪙)`, `buy_rank_coin_${rank.rank}`),
-                    Markup.button.url(`Beli dgn Rp`, trakteerUrl.toString()),
-                ];
-            });
+                const row = [];
+                if (Number(rank.price_coins) > 0) {
+                    row.push(Markup.button.callback(`Beli ${rank.rank} (${rank.price_coins} 🪙)`, `buy_rank_coin_${rank.rank}`));
+                }
+                const url = buildRankPaymentUrl(rank, userId);
+                if (url) row.push(Markup.button.url(`Beli dgn Rp`, url));
+                return row;
+            }).filter(row => row.length > 0);
 
             await ctx.reply(message, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: buttons } });
         } catch (error) {
@@ -68,9 +90,21 @@ export default function rankCommand(bot) {
         try {
             await ctx.answerCbQuery(' memproses...');
 
+            if (!configService.isFeatureEnabled('rank_purchase')) {
+                return ctx.reply('ℹ️ Fitur peningkatan rank sedang tidak aktif saat ini.');
+            }
+
+            const user = await UserRepo.getUserById(userId);
+            if (!user) {
+                return ctx.reply('❌ Kamu belum terdaftar. Ketik /register untuk mendaftar.');
+            }
+
             const rank = await RankLimitRepo.getRankLimitByName(rankName);
-            if (!rank || !rank.is_active) {
+            if (!rank || !rank.is_active || !(Number(rank.price_coins) > 0)) {
                 return ctx.reply('❌ Rank tidak valid atau sudah tidak tersedia.');
+            }
+            if ((user.rank || 'member') === rank.rank) {
+                return ctx.reply(`ℹ️ Kamu sudah memiliki rank *${rank.rank}*.`, { parse_mode: 'Markdown' });
             }
 
             const wallet = await EconomyRepo.getWallet(userId);
@@ -100,6 +134,10 @@ export default function rankCommand(bot) {
             await ctx.editMessageText(successMessage, { parse_mode: 'Markdown' });
 
         } catch (error) {
+            if (error.code === 'RANK_NOT_CHANGED') {
+                // Klik ganda / sudah rank itu: koin sudah di-rollback.
+                return ctx.reply('ℹ️ Rank kamu sudah diperbarui, tidak ada koin yang dipotong lagi.');
+            }
             console.error(`❌ Gagal memproses pembelian rank via koin untuk user ${userId}:`, error);
             await ctx.reply('❌ Terjadi kesalahan saat memproses pembelian. Silakan coba lagi.');
         }

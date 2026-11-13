@@ -122,7 +122,7 @@ export async function spendCoinsAndRun(userId, amount, type, description, action
 
 /**
  * Beli rank dengan koin secara atomik: potong koin + assignRank dalam satu transaksi.
- * @returns {Promise<boolean>} false jika saldo tidak cukup. Melempar error jika assignRank gagal (koin kembali).
+ * @returns {Promise<boolean>} false jika saldo tidak cukup. Melempar error (code 'RANK_NOT_CHANGED' jika user tidak ada / sudah rank itu) dan koin kembali.
  */
 export async function purchaseRankWithCoins(userId, rank, priceCoins) {
   return spendCoinsAndRun(
@@ -130,7 +130,18 @@ export async function purchaseRankWithCoins(userId, rank, priceCoins) {
     priceCoins,
     'spend_rank_purchase',
     `Pembelian rank ${rank}`,
-    (connection) => assignRank({ userId, rank }, connection)
+    async (connection) => {
+      // Kunci baris user lalu cek rank sekarang. Dua klik cepat: yang kedua menunggu, melihat
+      // rank sudah berubah -> error -> koin di-rollback (tidak kena potong dua kali).
+      const [rows] = await connection.query(
+        'SELECT `rank` FROM `users` WHERE `telegram_id` = ? FOR UPDATE',
+        [userId]
+      );
+      if (rows.length !== 1 || rows[0].rank === rank) {
+        throw Object.assign(new Error(`User ${userId} tidak ada atau sudah rank ${rank}`), { code: 'RANK_NOT_CHANGED' });
+      }
+      await assignRank({ userId, rank }, connection);
+    }
   );
 }
 
