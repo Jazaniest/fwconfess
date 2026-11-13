@@ -25,7 +25,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Rank (/rank, beli dengan koin) | src/commands/rank.js | DB, ekonomi | P2 | verified | 25 test di tests/features/rank.test.js (13 gagal di kode lama). Lihat "Verifikasi rank". Beli via Rupiah = webhook (payment.test.js) |
 | Tonton iklan (/tontoniklan) | src/commands/watchAd.js:13 | DB, API iklan eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada di schema.sql (hanya di migrations/001; applySchema tidak membaca migrations). SQL langsung di command (watchAd.js:43,74), menyalahi konvensi. `Markup` tidak dipakai |
 | Webhook iklan selesai | src/routes/adWebhook.js:8 | DB, API eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada; kolom `users.free_menfess_balance` belum ada |
-| Leaderboard | src/commands/leaderboard.js; src/repositories/leaderboard.repo.js | DB | P2 | verified | 34 test di tests/features/leaderboard.test.js (14 gagal di kode lama). Lihat "Verifikasi leaderboard". Penayangan "Top Donatur" selalu kosong (donasi tidak dicatat, sesuai docs) |
+| Leaderboard | src/commands/leaderboard.js; src/repositories/leaderboard.repo.js | DB | P2 | verified | 34 test di tests/features/leaderboard.test.js (14 gagal di kode lama). Lihat "Verifikasi leaderboard". "Top Donatur" disembunyikan (donasi tidak dicatat) |
 | Cron reset mingguan | src/bot.js; src/jobs/weekly-reset.js | DB, Telegram | P2 | verified (job) | `runWeeklyReset` dites langsung (badge + pengumuman, pergantian tahun). Penjadwalan cron di `startBot()` ('1 0 * * 1') belum dites |
 | Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
 | Daget (bagi-bagi koin) | src/handlers/daget.js:173-254 | DB, ekonomi | P2 | broken | tabel `dagetan`/`daget_winners` ada tapi kolom beda dengan kode (`title`, `ranks`, `created_by`, `drawn_at`, `telegram_id`, `username` belum ada; `message_id`, `creator_id`, `amount` NOT NULL tak diisi). Variabel `winnerCount`, `pool` tidak dipakai (lint:295) |
@@ -325,7 +325,7 @@ Bug yang diperbaiki:
 - **Seri:** `ORDER BY score DESC` tanpa pemutus -> urutan tak tentu; kini seri diurutkan siapa yang lebih dulu tercatat (`l.id`).
 - Duplikasi kode (query & teks papan di 3 tempat) dirapikan: `LeaderboardRepo.getTop/getWeekKey/displayName`.
 Catatan / terbuka:
-1. **Top Donatur selalu kosong:** donasi tidak dicatat ke `weekly_donations` (docs/01: dinonaktifkan karena tak ada user_id pasti). Bagian itu tetap tampil "Belum ada data". Sembunyikan atau implementasikan?
+1. ~~Top Donatur selalu kosong~~ DIPUTUSKAN: disembunyikan dari /leaderboard (donasi tidak dicatat; docs/01 menyebut dinonaktifkan). Job reset mingguan masih memeriksa kategori donatur, tetapi tidak pernah ada pemenang. Test: tidak tampil walau ada baris weekly_donations.
 2. docs/01 baris 20 menyebut top up koin masuk leaderboard, baris 62 menyebut tidak. Kode: tidak.
 3. Fitur dimatikan secara default (`feature_leaderboard_enabled`); reset mingguan tetap jalan walau fitur mati.
 4. Reset tidak idempoten: job dijalankan dua kali (mis. restart tepat setelah Senin 00:01) mengumumkan dua kali.

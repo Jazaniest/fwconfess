@@ -18,18 +18,16 @@ function formatLeaderboard(title, icon, data) {
 
 async function buildLeaderboardText(now = new Date()) {
   const { week, year } = LeaderboardRepo.getWeekKey(now);
-  const [confessData, hitData, donationData] = await Promise.all([
+  // "Top Donatur" disembunyikan: donasi tidak dicatat ke leaderboard (tidak ada user_id pasti, lihat docs/01).
+  const [confessData, hitData] = await Promise.all([
     LeaderboardRepo.getTop('weekly_confessions', week, year),
     LeaderboardRepo.getTop('weekly_hitme_received', week, year),
-    LeaderboardRepo.getTop('weekly_donations', week, year),
   ]);
 
   let fullText = `🏆 *Papan Peringkat Mingguan*\n\n`;
   fullText += formatLeaderboard('Top Pengirim Menfess', '📝', confessData);
   fullText += '\n';
-  fullText += formatLeaderboard('Top Populer (Paling Sering di-Hit)', '🔥', hitData);
   fullText += '\n';
-  fullText += formatLeaderboard('Top Donatur', '❤️', donationData);
   fullText += `\n_Peringkat direset setiap hari Senin._`;
   return fullText;
 }

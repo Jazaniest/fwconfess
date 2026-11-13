@@ -114,10 +114,11 @@ describe('fitur leaderboard', () => {
       expect(lastSent(bot).text).toMatch(/tidak aktif/);
     });
 
-    it('belum ada data: tiga bagian "Belum ada data"', async () => {
+    it('belum ada data: dua bagian "Belum ada data" (tanpa Top Donatur)', async () => {
       const bot = buildBot();
       await sendUpdate(bot, command('leaderboard'));
-      expect(lastSent(bot).text.match(/Belum ada data/g)).toHaveLength(3);
+      expect(lastSent(bot).text.match(/Belum ada data/g)).toHaveLength(2);
+      expect(lastSent(bot).text).not.toMatch(/Donatur/);
       expect(lastSent(bot).reply_markup.inline_keyboard[0][0].callback_data).toBe('leaderboard_refresh');
     });
 
@@ -132,6 +133,14 @@ describe('fitur leaderboard', () => {
       expect(t.indexOf('@andi')).toBeLessThan(t.indexOf('budi'));
       expect(t.indexOf('budi')).toBeLessThan(t.indexOf('@cici'));
       expect(t).toMatch(/1\. @andi - \*9\* poin/);
+    });
+
+    it('Top Donatur tidak tampil walau ada data weekly_donations', async () => {
+      const { week: w, year } = week();
+      await add(1, 'weekly_donations', 50000, w, year);
+      const bot = buildBot();
+      await sendUpdate(bot, command('leaderboard'));
+      expect(lastSent(bot).text).not.toMatch(/Donatur|andi/);
     });
 
     it('hanya 5 teratas per jenis', async () => {
