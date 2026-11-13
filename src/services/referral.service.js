@@ -1,5 +1,7 @@
 import { Database } from '../commands/database.js';
 import * as EconomyRepo from '../repositories/economy.repo.js';
+import * as UserRepo from '../repositories/user.repo.js';
+import { db } from './db.js';
 
 /**
  * Memproses dan memberikan reward referral setelah pengguna baru mendaftar.
@@ -90,5 +92,44 @@ async function giveCofounderReward(cofounder, newUser, rewardAmount) {
         );
         await Database.recordReferralPayout(cofounder.telegram_id, newUser.telegram_id, -1, rewardAmount); // Level -1 untuk co-founder
         console.log(`[REFERRAL] Memberikan bonus co-founder ${rewardAmount} koin ke ${cofounder.telegram_id}`);
+    }
+}
+
+/**
+ * Memicu proses reward referral jika ini adalah pembelian rank pertama (lewat webhook Rupiah atau koin).
+ * @param {number} userId - ID Telegram pengguna yang membeli rank.
+ */
+export async function triggerReferralReward(userId) {
+    try {
+        // 1. Cek apakah reward sudah pernah diberikan untuk user ini
+        const [existingPayouts] = await db.query(
+            'SELECT `id` FROM `referral_payouts` WHERE `new_user_id` = ? LIMIT 1',
+            [userId]
+        );
+
+        if (existingPayouts.length > 0) {
+            console.log(`[REFERRAL_TRIGGER] Reward untuk user ${userId} sudah pernah diproses. Skipping.`);
+            return;
+        }
+
+        // 2. Ambil data pengguna, terutama referrer_id
+        const user = await UserRepo.getUserById(userId);
+        if (!user || !user.referrer_id) {
+            console.log(`[REFERRAL_TRIGGER] User ${userId} tidak ditemukan atau tidak memiliki referrer. Skipping.`);
+            return;
+        }
+
+        console.log(`[REFERRAL_TRIGGER] Memicu reward referral untuk user ${userId} dengan referrer ${user.referrer_id}.`);
+
+        // 3. Panggil proses reward
+        // Kita membuat objek `newUser` yang kompatibel dengan `processReferralRewards`
+        const newUserPayload = {
+            telegram_id: user.telegram_id,
+            referrer_id: user.referrer_id
+        };
+        await processReferralRewards(newUserPayload);
+
+    } catch (error) {
+        console.error(`❌ [REFERRAL_TRIGGER] Error saat memicu referral reward untuk user ${userId}:`, error);
     }
 }

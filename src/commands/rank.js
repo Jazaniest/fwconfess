@@ -5,6 +5,7 @@ import * as UserRepo from '../repositories/user.repo.js';
 import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
 import { configService } from '../services/config.service.js';
+import { triggerReferralReward } from '../services/referral.service.js';
 
 async function getAvailableRanks() {
     const [rows] = await db.query('SELECT * FROM rank_confession_limits WHERE is_active = 1 AND `rank` != ? ORDER BY price_idr ASC', ['member']);
@@ -132,6 +133,9 @@ export default function rankCommand(bot) {
             const successMessage = `🎉 *Upgrade Berhasil!*\n\nSelamat, rank kamu sekarang adalah *${rank.rank}*!`;
 
             await ctx.editMessageText(successMessage, { parse_mode: 'Markdown' });
+
+            // Pembelian rank pertama memicu reward referral (sama seperti pembelian lewat Rupiah).
+            await triggerReferralReward(userId);
 
         } catch (error) {
             if (error.code === 'RANK_NOT_CHANGED') {

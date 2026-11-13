@@ -9,7 +9,8 @@ import { command, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
 const U = 111111;
-const TABLES = ['users', 'rank_confession_limits', 'user_wallets', 'coin_transactions', 'bot_config'];
+const REF = 222222;
+const TABLES = ['users', 'rank_confession_limits', 'user_wallets', 'coin_transactions', 'bot_config', 'referral_rewards', 'referral_payouts'];
 
 const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const balance = async (id = U) => (await EconomyRepo.getWallet(id)).balance;
@@ -253,6 +254,62 @@ describe('fitur rank', () => {
       await buy(bot, "vip' OR '1'='1");
       expect(replies(bot).at(-1)).toMatch(/tidak valid/);
       expect(await balance()).toBe(100);
+    });
+  });
+
+  describe('reward referral saat beli rank dengan koin', () => {
+    const payouts = () => q('SELECT recipient_id, new_user_id, level, reward_amount FROM referral_payouts ORDER BY id');
+    beforeEach(async () => {
+      await configService.set('feature_referral_enabled', '1');
+      await db.query('INSERT INTO referral_rewards (level, reward_amount) VALUES (1, 2)');
+      await seedUser({ telegram_id: REF, username: 'ref', rank: 'member' });
+      await db.query('UPDATE users SET referrer_id = ? WHERE telegram_id = ?', [REF, U]);
+      await EconomyRepo.addCoins(U, 100, 'test', 'seed');
+    });
+    afterEach(() => configService.set('feature_referral_enabled', '0'));
+
+    it('pembelian rank pertama: referrer dapat koin & payout tercatat', async () => {
+      const bot = buildBot();
+      await buy(bot, 'vip');
+      expect(await balance(REF)).toBe(2);
+      expect(await payouts()).toEqual([{ recipient_id: REF, new_user_id: U, level: 1, reward_amount: 2 }]);
+    });
+
+    it('pembelian kedua (upgrade): tidak ada reward lagi', async () => {
+      const bot = buildBot();
+      await buy(bot, 'vip');
+      await buy(bot, 'gold');
+      expect(await balance(REF)).toBe(2);
+      expect(await payouts()).toHaveLength(1);
+    });
+
+    it('klik ganda: reward hanya sekali', async () => {
+      const bot = buildBot();
+      await Promise.all([buy(bot, 'vip'), buy(bot, 'vip')]);
+      expect(await balance(REF)).toBe(2);
+    });
+
+    it('saldo kurang / ditolak: tidak ada reward', async () => {
+      await db.query('UPDATE user_wallets SET balance = 1 WHERE user_id = ?', [U]);
+      const bot = buildBot();
+      await buy(bot, 'vip');
+      expect(await balance(REF)).toBe(0);
+    });
+
+    it('tanpa referrer: tidak ada reward, tidak error', async () => {
+      await db.query('UPDATE users SET referrer_id = NULL WHERE telegram_id = ?', [U]);
+      const bot = buildBot();
+      await buy(bot, 'vip');
+      expect(await payouts()).toHaveLength(0);
+      expect(await rankOf()).toBe('vip');
+    });
+
+    it('fitur referral nonaktif: tidak ada reward, rank tetap berubah', async () => {
+      await configService.set('feature_referral_enabled', '0');
+      const bot = buildBot();
+      await buy(bot, 'vip');
+      expect(await balance(REF)).toBe(0);
+      expect(await rankOf()).toBe('vip');
     });
   });
 });

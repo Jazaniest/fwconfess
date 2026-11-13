@@ -2,8 +2,9 @@
 // DB MySQL test asli; Telegram di-stub (tanpa jaringan).
 import express from 'express';
 import request from 'supertest';
-import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createPaymentRouter } from '../../src/routes/payment.js';
+import { configService } from '../../src/services/config.service.js';
 import { createTestBot } from '../helpers/bot.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -204,6 +205,40 @@ describe('POST /payment/webhook', () => {
       expect(res.status).toBe(200);
       const [u] = await q('SELECT `rank` FROM users WHERE telegram_id = ?', [USER]);
       expect(u.rank).toBe('member');
+    });
+  });
+
+  describe('reward referral setelah beli rank (Rupiah)', () => {
+    const REF = 222222;
+    const post = (app, body) => request(app).post('/payment/webhook').set(HEADER, SECRET).send(body);
+    const refBalance = async () => {
+      const rows = await q('SELECT balance FROM user_wallets WHERE user_id = ?', [REF]);
+      return rows.length ? Number(rows[0].balance) : 0;
+    };
+    beforeEach(async () => {
+      await resetDb(['user_wallets', 'coin_transactions', 'bot_config', 'referral_rewards', 'referral_payouts']);
+      await configService.set('feature_referral_enabled', '1');
+      await q('INSERT INTO referral_rewards (level, reward_amount) VALUES (1, 2)');
+      await seedUser({ telegram_id: REF, username: 'ref' });
+      await q('UPDATE users SET referrer_id = ? WHERE telegram_id = ?', [REF, USER]);
+    });
+    afterEach(() => configService.set('feature_referral_enabled', '0'));
+
+    it('pembelian rank pertama: referrer dapat koin (asinkron)', async () => {
+      const { app } = makeApp();
+      await post(app, rankPayload());
+      await vi.waitFor(async () => expect(await refBalance()).toBe(2));
+      expect(await q('SELECT * FROM referral_payouts')).toHaveLength(1);
+    });
+
+    it('webhook dikirim ulang: reward tidak dobel', async () => {
+      const { app } = makeApp();
+      await post(app, rankPayload());
+      await vi.waitFor(async () => expect(await refBalance()).toBe(2));
+      await post(app, rankPayload());
+      await post(app, rankPayload({ transaction_id: 'trx-rank-2' }));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(await refBalance()).toBe(2);
     });
   });
 });
