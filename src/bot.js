@@ -60,7 +60,8 @@ export async function startBot() {
 
   // Handler teks global untuk alur percakapan
   bot.on('text', async (ctx, next) => {
-    if (await chatManager.isUserInChat(ctx.from.id)) {
+    // Hanya chat pribadi, dan bukan command: teks di grup / "/perintah" tidak boleh diteruskan ke lawan chat
+    if (ctx.chat.type === 'private' && !ctx.message.text.startsWith('/') && await chatManager.isUserInChat(ctx.from.id)) {
         return chatManager.sendAnonymousMessage(ctx, ctx.from.id, ctx.message.text);
     }
     if (ctx.session?.registration?.gender && !ctx.session?.registration?.done) {

@@ -38,7 +38,8 @@ export class ChatManager {
 
             const senderLabel = senderRole === 'confessor' ? '👤 Confessor' : '💝 Hitter';
 
-            await ctx.telegram.sendMessage(partnerId, `*${senderLabel}*: ${text}`, { parse_mode: 'Markdown' });
+            // Tanpa parse_mode: teks bebas dari user (mis. "*", "_", "`") membuat parse Markdown gagal
+            await ctx.telegram.sendMessage(partnerId, `${senderLabel}: ${text}`);
 
             // Update last message timestamp
             await db.query("UPDATE `anonymous_chats` SET `last_message_at` = NOW() WHERE `id` = ?", [session.id]);
@@ -81,7 +82,10 @@ export class ChatManager {
                 return ctx.reply('❌ Kamu tidak sedang dalam chat anonymous.');
             }
 
-            await db.query("UPDATE `anonymous_chats` SET `status` = 'ended', `ended_at` = NOW() WHERE `id` = ?", [session.id]);
+            const [ended] = await db.query("UPDATE `anonymous_chats` SET `status` = 'ended', `ended_at` = NOW() WHERE `id` = ? AND `status` = 'active'", [session.id]);
+            if (ended.affectedRows !== 1) {
+                return ctx.reply('❌ Kamu tidak sedang dalam chat anonymous.');
+            }
 
             const endMessage = '❌ *Chat Anonymous Berakhir*\n\n👋 Chat session telah diakhiri.';
 
@@ -131,6 +135,50 @@ export class ChatManager {
     async isUserInChat(userId) {
         const session = await getActiveChatByUserId(userId);
         return !!session;
+    }
+
+    /**
+     * Bersihkan sesi aktif user secara diam-diam (tanpa notifikasi). true bila tidak ada lagi sesi aktif.
+     */
+    async forceCleanupUserSession(userId) {
+        try {
+            await db.query(
+                "UPDATE `anonymous_chats` SET `status` = 'ended', `ended_at` = NOW() WHERE (`confessor_id` = ? OR `hitter_id` = ?) AND `status` = 'active'",
+                [userId, userId]
+            );
+            return true;
+        } catch (error) {
+            console.error('Error force cleanup user session:', error);
+            return false;
+        }
+    }
+
+    /** Jumlah sesi chat aktif. */
+    async getActiveSessionCount() {
+        const [[{ total }]] = await db.query("SELECT COUNT(*) AS total FROM `anonymous_chats` WHERE `status` = 'active'");
+        return total;
+    }
+
+    /** Semua sesi aktif: [{ sessionId, users: [{ userId, role }] }] */
+    async getAllActiveSessions() {
+        const [rows] = await db.query("SELECT * FROM `anonymous_chats` WHERE `status` = 'active' ORDER BY `id`");
+        return rows.map((r) => ({
+            sessionId: r.id,
+            users: [
+                { userId: r.confessor_id, role: 'confessor' },
+                { userId: r.hitter_id, role: 'hitter' },
+            ],
+        }));
+    }
+
+    /** Id semua user yang sedang dalam chat. */
+    async getActiveUsers() {
+        const sessions = await this.getAllActiveSessions();
+        return sessions.flatMap((s) => s.users.map((u) => u.userId));
+    }
+
+    async debugActiveUsers() {
+        console.log('🔍 Active chat sessions:', JSON.stringify(await this.getAllActiveSessions()));
     }
 
     /**

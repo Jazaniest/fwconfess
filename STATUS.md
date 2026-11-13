@@ -13,11 +13,11 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Komentar menfess | src/handlers/comment/comment.js:156 | DB, grup diskusi | P1 | verified (sebagian) | 13 test di tests/features/comment.test.js lulus; lint `no-unreachable` (catch di stub `findConfessionAuthor`/`getCommentStats`) diperbaiki. Lihat "Verifikasi komentar". Belum diuji di Telegram asli (format URL) |
 | Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | verified | 51 test di tests/features/showme.test.js lulus. Tombol dari menfess kini memakai channel_message_id. Lihat "Verifikasi Show Me" & "Keputusan Show Me" |
 | Lapor konten | src/handlers/report/report.js:33,81,114 | DB | P2 | unverified | `targetChannelId` tidak dipakai (lint:17) |
-| Hit me / superhit (mulai chat anonim) | src/commands/hitme.js:33,72 | DB, ekonomi (koin) | P1 | broken | tabel `action_rate_limits` belum ada (rate limit hitme/showme via `Database.countRecentActions`). Tabel koin (`user_wallets`, `coin_transactions`) ada |
-| Persetujuan hit me | src/handlers/chat/request-manager.js:29,34 | DB | P1 | unverified | |
-| Chat anonim (endchat, end_chat, continue) | src/commands/hitme.js:269,274,279 | DB | P1 | unverified | |
-| Reveal identitas | src/handlers/chat/reveal-manager.js:18-46 | DB | P2 | unverified | |
-| Command debug chat (chatstatus, forceend, debugchat, syncsessions, forceuser, force_cleanup) | src/commands/hitme.js:291,330,357,375,383,392 | DB | P3 | unverified | Cek apakah dibatasi admin |
+| Hit me / superhit (mulai chat anonim) | src/commands/hitme.js:33,72 | DB, ekonomi (koin) | P1 | verified | 51 test di tests/features/hitme.test.js lulus (46 gagal di kode lama). Lihat "Verifikasi Hit me / chat anonim". Produksi: tabel `anonymous_chats`, `hitme_requests` (README.md) harus ada |
+| Persetujuan hit me | src/handlers/chat/request-manager.js:29,34 | DB | P1 | verified | Terima/tolak, antrian, Super Hit duluan, kedaluwarsa 10 menit (job). Tercakup di hitme.test.js |
+| Chat anonim (endchat, end_chat, continue) | src/commands/hitme.js:289-309 | DB | P1 | verified | Relay pesan, /endchat, tombol end_chat_<id>, cleanup sesi tak aktif. Router teks di src/bot.js belum dites (butuh startBot) |
+| Reveal identitas | src/handlers/chat/reveal-manager.js:18-46 | DB | P2 | broken | masih memakai tabel lama `chat_sessions`/`reveal_status` & `isUserInChat` sinkron (kini async); tombol Reveal dinonaktifkan di chat-manager.js. Butuh keputusan desain (lihat "Verifikasi Hit me") |
+| Command debug chat (chatstatus, forceend, debugchat, syncsessions, forceuser, force_cleanup) | src/commands/hitme.js:350-431 | DB | P3 | verified | Dibatasi `ADMIN_ID` (env). Tercakup di hitme.test.js |
 | Profil + edit + privasi | src/commands/profile.js:22-64 | DB | P2 | broken | kolom `users.confession_count`, `referrer_id`, `free_menfess_balance` belum ada (user.repo.js:9,22; profile.js:42) |
 | Saldo / topup | src/commands/economy.js:6,64,65,70 | DB, payment (Trakteer) | P1 | unverified | |
 | Webhook pembayaran Trakteer | src/routes/payment.js:35 | payment, DB | P1 | verified (secret + idempotensi) | Secret aktif lagi (fail closed), donasi & rank idempoten, 15 test di tests/features/payment.test.js. Masih: tabel `referral_payouts` & kolom `users.referrer_id` belum ada (referral di payment gagal diam-diam); `COIN_PACKAGES`, `EconomyRepo`, `LeaderboardRepo` tidak dipakai. Lihat "Perbaikan keamanan webhook" |
@@ -204,3 +204,25 @@ Belum tercakup: validasi membership di /start (hanya dilewati), blok kode duplik
 Test: tests/features/comment.test.js (13 test, tanpa DB, Telegram di-stub). Tidak ada bug perilaku; hanya 2 error lint `no-unreachable` (blok catch yang tak pernah tercapai di stub) diperbaiki dengan menyederhanakan stub.
 Tercakup: kirim ke grup diskusi (Markdown, URL), group id numerik, DISCUSSION_GROUP_ID kosong, gagal kirim -> null tanpa melempar (menfess lanjut tanpa tombol Comment), keyboard dengan/tanpa URL, listener grup memanggil next(), /debug_comments hanya untuk ADMIN_ID, utilitas.
 Catatan (tidak diubah): (1) URL komentar `https://t.me/c/<id>/<msg>/<msg>` belum dicek di Telegram asli; ini pesan biasa di grup, bukan thread komentar channel. (2) `handleNewComment`, `saveCommentData`, `findConfessionAuthor`, `getCommentStats` masih stub: tidak ada notifikasi komentar ke pembuat menfess. (3) `/debug_comments` memakai env `ADMIN_ID` yang tidak ada di daftar env CLAUDE.md (hanya ADMIN_USERNAME); tanpa itu perintah diam. (4) `.replace('-100','')` mengganti kemunculan pertama di mana pun, bukan hanya prefix (aman untuk id supergroup normal). Alur lengkap menfess -> grup -> channel sudah dites di confess.test.js.
+
+## Verifikasi Hit me / chat anonim
+Test: tests/features/hitme.test.js (51 test, `hitMeCommand` asli + MySQL test, Telegram di-stub). Seluruh suite: 12 file / 272 test lulus. Percobaan perbaikan: 1 dari 3.
+Konteks: ChatManager/RequestManager sudah dipindah ke DB (`anonymous_chats`, `hitme_requests`; DDL ada di README.md) tetapi hitme.js, bot.js dan request-manager.js masih memakai API versi lama. Hasilnya fitur ini mati total di kode lama (46 dari 51 test gagal sebelum perbaikan).
+### Bug diperbaiki
+1. `chatManager.isUserInChat()` (async) dipakai tanpa `await` di hitme.js -> Promise selalu truthy -> SETIAP klik Hit Me/Super Hit dijawab "sedang dalam sesi chat lain".
+2. hitme.js memanggil method yang tidak ada: `syncSessionsWithDatabase`, `forceCleanupUserSession`, `getActiveSessionCount`, `getAllActiveSessions`, `debugActiveUsers`, `requestManager.getPendingRequestCount`; validasi memakai `Database.getActiveChatSession` (tabel lama `chat_sessions`). Kini validasi memakai `anonymous_chats` lewat chatManager; method yang hilang ditambahkan ke ChatManager/RequestManager (async).
+3. request-manager.js memanggil `ConfessionRepo.getEffectiveRankId/getActionLimitByRankId` (tidak ada) -> TypeError tiap request. Kini `getEffectiveRank` + `getActionLimitByRank(rank,'hitme')` (sama dengan confess/showme; rank system off -> member).
+4. Tombol Hit Me di channel/grup: konfirmasi, batas rank, "sudah mengirim" dan error dibalas lewat `ctx.reply` = PESAN PUBLIK di channel/grup. Kini semua ke DM hitter; DM dicek dulu (hitter belum start bot -> alert, tanpa request).
+5. Tombol "End Chat" di pesan awal sesi (`end_chat_<id>`) tidak punya handler (hanya `end_chat`). Kini regex `end_chat(_id)?`.
+6. Pesan chat memakai `parse_mode: Markdown` dengan teks bebas user: `*`, `_`, backtick -> Telegram menolak -> "Gagal mengirim pesan, lawan mungkin memblokir". Kini teks polos.
+7. Terima/Tolak tidak atomik: klik ganda membuat dua sesi / dua notifikasi. Kini UPDATE bersyarat `status='pending'`; hanya pembuat confession yang bisa menekan. End chat juga bersyarat (notifikasi sekali).
+8. Pembuat memblokir bot: request dihapus tetapi hitter tetap diberi "terkirim", kuota terpakai, leaderboard naik. Kini hitter diberi tahu gagal; kuota/leaderboard tidak tercatat; Super Hit di-refund.
+9. Leaderboard `weekly_hitme_received` dan achievement FIRST_HIT sebelumnya dicatat sebelum request dibuat (dan terhitung walau gagal); `getTotalHitsReceived` menghitung `chat_sessions` (tabel lama). Kini dicatat setelah sukses dan dihitung dari `hitme_requests`.
+10. Request kedaluwarsa (10 menit) hanya ditandai expired: hitter tidak diberi tahu dan antrian pembuat macet. Kini job `requestManager.cleanupExpired()` memberi tahu hitter dan memajukan antrian (bila yang kedaluwarsa adalah yang tertua). Job di hitme.js memanggil versi instance ini.
+11. src/bot.js: teks di GRUP dari user yang sedang chat anonim ikut diteruskan ke lawan chat; `/perintah` juga diteruskan. Kini hanya chat pribadi dan bukan command. (Belum ada test otomatis: butuh `startBot()`.)
+### Catatan / belum
+- `/syncsessions` kini hanya menjalankan cleanup sesi tak aktif (cache memori sudah tidak ada).
+- Reveal identitas tetap `broken` (lihat tabel): masih di tabel lama; butuh keputusan apakah dipindah ke `anonymous_chats` atau dibuang.
+- Schema test: `anonymous_chats`, `hitme_requests` ditambah ke tests/schema.missing.sql dari DDL README (tanpa FK ke confessions karena tipe id beda).
+- `Database.getActiveChatSession` & fungsi lain di chat.repo.js masih untuk tabel `chat_sessions` lama (dipakai reveal-manager).
+- Dua pembuat/hitter bisa menembus pengecekan "sedang chat" bila menyetujui dua request bersamaan (race langka; tidak ada unique constraint).

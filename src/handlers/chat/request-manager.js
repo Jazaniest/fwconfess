@@ -41,14 +41,19 @@ export class RequestManager {
      * Create hit me request
      */
     async createHitMeRequest(ctx, confessionAuthorId, hitterId, confession, isSuperHit = false) {
+        // Tombol Hit Me bisa diklik di channel/grup: balasan harus ke DM hitter, bukan ke chat umum.
+        const reply = (text, extra) => ctx.chat?.type === 'private'
+            ? ctx.reply(text, extra)
+            : this.bot.telegram.sendMessage(hitterId, text, extra);
+
         try {
             // Rate limit check (not for Super Hit)
             if (!isSuperHit) {
-                const rankId = await ConfessionRepo.getEffectiveRankId(hitterId);
-                const limit = await ConfessionRepo.getActionLimitByRankId(rankId, 'hitme');
+                const rank = await ConfessionRepo.getEffectiveRank(hitterId);
+                const limit = await ConfessionRepo.getActionLimitByRank(rank, 'hitme');
                 const recentCount = await ConfessionRepo.countRecentActions(hitterId, 'hitme'); // Assuming default window
                 if (recentCount >= limit) {
-                    await ctx.reply(`⏰ Kamu sudah mencapai batas maksimal Hit Me untuk rank kamu. Coba lagi nanti.`);
+                    await reply(`⏰ Kamu sudah mencapai batas maksimal Hit Me untuk rank kamu. Coba lagi nanti.`);
                     return false;
                 }
             }
@@ -59,7 +64,7 @@ export class RequestManager {
                 [hitterId, confessionAuthorId]
             );
             if (existing.length > 0) {
-                await ctx.reply('⏳ Kamu sudah mengirim permintaan Hit Me ke orang ini. Harap tunggu respon mereka.');
+                await reply('⏳ Kamu sudah mengirim permintaan Hit Me ke orang ini. Harap tunggu respon mereka.');
                 return false;
             }
 
@@ -75,7 +80,11 @@ export class RequestManager {
 
             // Notify confessor ONLY if this is the first request in their queue
             if (isFirstRequest) {
-                await this.sendApprovalRequest(ctx, requestId, confessionAuthorId, hitterId, isSuperHit);
+                const delivered = await this.sendApprovalRequest(ctx, requestId, confessionAuthorId, hitterId, isSuperHit);
+                if (!delivered) {
+                    await reply('❌ Permintaan gagal dikirim ke pembuat confession (mungkin dia memblokir bot). Coba lagi nanti.');
+                    return false;
+                }
             }
 
             if (!isSuperHit) {
@@ -83,18 +92,19 @@ export class RequestManager {
             }
 
             const successMessage = isSuperHit ? '🌟 *Super Hit Terkirim!*' : '📤 *Permintaan Hit Me Terkirim!*';
-            await ctx.reply(successMessage, { parse_mode: 'Markdown' });
+            await reply(successMessage, { parse_mode: 'Markdown' });
 
             return true;
         } catch (error) {
             console.error('Error creating hit me request:', error);
-            await ctx.reply('❌ Terjadi kesalahan saat membuat permintaan.');
+            await reply('❌ Terjadi kesalahan saat membuat permintaan.').catch(() => {});
             return false;
         }
     }
 
+    /** @returns {Promise<boolean>} true bila notifikasi sampai ke pembuat confession */
     async sendApprovalRequest(ctx, requestId, confessorId, hitterId, isSuperHit) {
-        const hitter = await UserRepo.getUserById(hitterId);
+        const hitter = (await UserRepo.getUserById(hitterId)) || {};
         const messagePrefix = isSuperHit ? `🌟 *Super Hit Request!*` : `💝 *Hit Me Request!*`;
 
         const message = `${messagePrefix}\n\nSeseorang ingin chat denganmu.\n\n` +
@@ -112,10 +122,12 @@ export class RequestManager {
                     [Markup.button.callback('❌ Tolak', `decline_hitme_${requestId}`)]
                 ]).reply_markup
             });
+            return true;
         } catch (e) {
             console.error(`Failed to send approval request to ${confessorId}:`, e.message);
-            // If sending fails, we should probably delete the request to avoid a stuck queue
+            // Kirim gagal: hapus request agar antrian tidak macet
             await db.query("DELETE FROM `hitme_requests` WHERE id = ?", [requestId]);
+            return false;
         }
     }
 
@@ -130,6 +142,9 @@ export class RequestManager {
         if (!request) {
             return ctx.editMessageText('❌ Permintaan sudah tidak valid atau sudah diproses.');
         }
+        if (String(request.confession_author_id) !== String(ctx.from.id)) {
+            return; // bukan pemilik permintaan
+        }
 
         // Check if either user is already in a chat
         const confessorInChat = await this.chatManager.isUserInChat(request.confession_author_id);
@@ -140,7 +155,9 @@ export class RequestManager {
              return ctx.editMessageText('❌ Salah satu dari kalian sudah berada dalam chat. Permintaan ditolak.');
         }
 
-        await db.query("UPDATE `hitme_requests` SET `status` = 'approved' WHERE `id` = ?", [requestId]);
+        // Klaim atomik: klik ganda / paralel hanya membuat satu sesi
+        const [claimed] = await db.query("UPDATE `hitme_requests` SET `status` = 'approved' WHERE `id` = ? AND `status` = 'pending'", [requestId]);
+        if (claimed.affectedRows !== 1) return;
         await this.chatManager.createChatSession(request.confession_id, request.confession_author_id, request.hitter_id);
 
         await ctx.editMessageText('✅ *Permintaan Diterima!*\n\nChat anonymous telah dimulai. Silakan cek chat personal dari bot.');
@@ -164,7 +181,10 @@ export class RequestManager {
             return;
         }
 
-        await db.query("UPDATE `hitme_requests` SET `status` = 'declined' WHERE `id` = ?", [requestId]);
+        if (!silent && String(request.confession_author_id) !== String(ctx.from.id)) return;
+
+        const [claimed] = await db.query("UPDATE `hitme_requests` SET `status` = 'declined' WHERE `id` = ? AND `status` = 'pending'", [requestId]);
+        if (claimed.affectedRows !== 1) return;
 
         if (!silent) {
             await ctx.editMessageText('❌ Permintaan Hit Me ditolak.');
@@ -182,26 +202,52 @@ export class RequestManager {
         }
     }
 
+    /** Jumlah permintaan Hit Me yang masih pending. */
+    async getPendingRequestCount() {
+        const [[{ total }]] = await db.query("SELECT COUNT(*) AS total FROM `hitme_requests` WHERE `status` = 'pending'");
+        return total;
+    }
+
     /**
-     * A job to clean up requests that have been pending for too long.
+     * Job: tandai request pending > 10 menit sebagai expired, beri tahu hitter, dan majukan antrian
+     * pembuat confession bila request yang kedaluwarsa adalah yang tertua (yang sedang ditampilkan).
+     * @returns {Promise<number>} jumlah request yang kedaluwarsa
      */
-    static async cleanupExpiredRequests() {
+    async cleanupExpired() {
         try {
-            // We need to notify users whose requests are about to be cleaned up
-            const [expiredRequests] = await db.query(
-                "SELECT * FROM `hitme_requests` WHERE `status` = 'pending' AND `created_at` < NOW() - INTERVAL 10 MINUTE"
+            const [pendingBefore] = await db.query("SELECT `id`, `confession_author_id` FROM `hitme_requests` WHERE `status` = 'pending'");
+            const [expiredRows] = await db.query(
+                "SELECT * FROM `hitme_requests` WHERE `status` = 'pending' AND `created_at` < NOW() - INTERVAL 10 MINUTE ORDER BY `id`"
             );
 
-            if (expiredRequests.length > 0) {
-                 const [result] = await db.query(
-                    "UPDATE `hitme_requests` SET `status` = 'expired' WHERE `status` = 'pending' AND `created_at` < NOW() - INTERVAL 10 MINUTE"
-                );
-                console.log(`Cleaned up ${result.affectedRows} expired hit me requests.`);
-                // Here you could add logic to process the next in queue for each affected confessor
+            const expired = [];
+            for (const row of expiredRows) {
+                const [res] = await db.query("UPDATE `hitme_requests` SET `status` = 'expired' WHERE `id` = ? AND `status` = 'pending'", [row.id]);
+                if (res.affectedRows === 1) expired.push(row);
+            }
+            if (expired.length === 0) return 0;
+            console.log(`Cleaned up ${expired.length} expired hit me requests.`);
+
+            for (const row of expired) {
+                try {
+                    await this.bot.telegram.sendMessage(row.hitter_id, '⌛ Permintaan Hit Me kamu kedaluwarsa karena tidak direspon.');
+                } catch (e) {
+                    console.error('Could not notify hitter of expiry:', e.message);
+                }
             }
 
+            const authors = new Set(expired.map((r) => String(r.confession_author_id)));
+            for (const authorId of authors) {
+                const ids = pendingBefore.filter((r) => String(r.confession_author_id) === authorId).map((r) => Number(r.id));
+                const oldest = Math.min(...ids);
+                if (!expired.some((r) => Number(r.id) === oldest)) continue; // yang tampil ke pembuat masih hidup
+                const next = await getNextPendingRequest(authorId);
+                if (next) await this.sendApprovalRequest(null, next.id, next.confession_author_id, next.hitter_id, next.is_super_hit);
+            }
+            return expired.length;
         } catch (error) {
-            console.error('Error in cleanupExpiredRequests job:', error);
+            console.error('Error in cleanupExpired job:', error);
+            return 0;
         }
     }
 }

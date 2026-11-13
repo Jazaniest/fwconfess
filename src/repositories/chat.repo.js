@@ -55,7 +55,7 @@ export async function getChatSessionById(sessionId) {
 }
 
 export async function getTotalHitsReceived(userId) {
-    const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM `chat_sessions` WHERE `confessor_id` = ?', [userId]);
+    const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM `hitme_requests` WHERE `confession_author_id` = ?', [userId]);
     return total;
 }
 

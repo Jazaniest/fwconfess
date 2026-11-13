@@ -29,51 +29,51 @@ export default function hitMeCommand(bot) {
   setupChatManagementHandlers(bot, chatManager);
   setupAdminHandlers(bot, chatManager, requestManager);
 
+  // Tombol Hit Me/Super Hit bisa diklik di channel/grup. Semua balasan harus ke DM hitter
+  // (bukan ke chat umum); di chat non-private kita cek dulu bot bisa mengirim DM ke hitter.
+  const isPrivate = (ctx) => ctx.chat?.type === 'private';
+  const say = (ctx, text, extra) => isPrivate(ctx)
+    ? ctx.reply(text, extra)
+    : ctx.telegram.sendMessage(ctx.from.id, text, extra);
+  async function canDm(ctx) {
+    if (isPrivate(ctx)) return true;
+    try {
+      await ctx.telegram.sendMessage(ctx.from.id, '🔄 Memproses permintaan kamu...');
+      return true;
+    } catch {
+      await ctx.answerCbQuery('⚠️ Mohon start chat dengan bot terlebih dahulu untuk menggunakan Hit Me!', { show_alert: true });
+      return false;
+    }
+  }
+
   // Handler untuk tombol Hit Me
   bot.action(/^hitme_(\d+)$/, async (ctx) => {
     try {
       const confessionAuthorId = parseInt(ctx.match[1]);
       const hitterId = ctx.from.id;
 
-      if (chatManager.isUserInChat(hitterId)) {
-        return ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', true);
+      if (await chatManager.isUserInChat(hitterId)) {
+        return ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', { show_alert: true });
       }
 
+      if (!(await canDm(ctx))) return;
+      if (isPrivate(ctx)) await ctx.answerCbQuery();
+      else await ctx.answerCbQuery('🔄 Memproses Hit Me...');
 
-      console.log('=== HIT ME CLICKED ===');
-      console.log('Hit Me clicked by:', hitterId, 'for confession by:', confessionAuthorId);
-      console.log('Chat type:', ctx.chat.type);
-
-      if (ctx.chat.type !== 'private') {
-        await ctx.answerCbQuery('🔄 Memproses Hit Me...', false);
-
-        try {
-          await processHitMeRequest(ctx, confessionAuthorId, hitterId, requestManager);
-        } catch (privateError) {
-          console.error('Error sending private message:', privateError);
-          await ctx.answerCbQuery(
-            '⚠️ Mohon start chat dengan bot terlebih dahulu untuk menggunakan Hit Me!',
-            true
-          );
-        }
-        return;
-      }
-
-      await ctx.answerCbQuery();
       await processHitMeRequest(ctx, confessionAuthorId, hitterId, requestManager);
-
     } catch (error) {
       console.error('Error in hit me handler:', error);
-      await ctx.answerCbQuery('❌ Terjadi kesalahan. Silakan coba lagi nanti.', true);
+      await ctx.answerCbQuery('❌ Terjadi kesalahan. Silakan coba lagi nanti.', { show_alert: true }).catch(() => {});
     }
   });
 
   // Handler untuk tombol Super Hit
   bot.action(/^superhit_(\d+)$/, async (ctx) => {
     const hitterId = ctx.from.id;
-    if (chatManager.isUserInChat(hitterId)) {
-      return ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', true);
+    if (await chatManager.isUserInChat(hitterId)) {
+      return ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', { show_alert: true });
     }
+    if (!(await canDm(ctx))) return;
     await ctx.answerCbQuery();
 
     try {
@@ -81,7 +81,7 @@ export default function hitMeCommand(bot) {
         const wallet = await EconomyRepo.getWallet(hitterId);
 
         if (wallet.balance < SUPER_HIT_COST) {
-            return ctx.reply(
+            return say(ctx,
                 `⚠️ Koin tidak cukup!\n\nKamu butuh *${SUPER_HIT_COST} koin* untuk Super Hit, tapi saldo kamu hanya *${wallet.balance} koin*.\n\nSilakan top up terlebih dahulu.`,
                 {
                     parse_mode: 'Markdown',
@@ -100,7 +100,7 @@ export default function hitMeCommand(bot) {
         );
 
         if (!success) {
-            return ctx.reply('❌ Gagal menggunakan koin. Saldo mungkin tidak mencukupi. Coba lagi.');
+            return say(ctx, '❌ Gagal menggunakan koin. Saldo mungkin tidak mencukupi. Coba lagi.');
         }
 
         // Jika berhasil, proses seperti Hit Me biasa tapi dengan prioritas
@@ -121,12 +121,12 @@ export default function hitMeCommand(bot) {
                 `Refund Super Hit gagal untuk user ${ctx.match[1]}`
             );
             if (!refunded) console.error(`❌ REFUND SUPER HIT GAGAL: user ${hitterId}, ${SUPER_HIT_COST} koin`);
-            await ctx.reply('↩️ Super Hit gagal diproses. Koin kamu sudah dikembalikan.');
+            await say(ctx, '↩️ Super Hit gagal diproses. Koin kamu sudah dikembalikan.');
         }
 
     } catch (error) {
         console.error('Error in super hit handler:', error);
-        await ctx.reply('❌ Terjadi kesalahan saat mengirim Super Hit.');
+        await say(ctx, '❌ Terjadi kesalahan saat mengirim Super Hit.').catch(() => {});
     }
   });
 
@@ -144,24 +144,8 @@ export default function hitMeCommand(bot) {
         const message = validationResult.message;
         const keyboard = validationResult.keyboard;
 
-        if (ctx.chat.type === 'private') {
-          await ctx.reply(message, keyboard || {});
-        } else {
-          await ctx.telegram.sendMessage(hitterId, message, keyboard || {});
-        }
+        await say(ctx, message, keyboard?.reply_markup ? { reply_markup: keyboard.reply_markup } : {});
         return false;
-      }
-
-      // Lacak untuk papan peringkat
-      await LeaderboardRepo.recordAction(confessionAuthorId, 'weekly_hitme_received');
-
-      // Cek dan berikan achievement
-      const totalHits = await Database.getTotalHitsReceived(confessionAuthorId);
-      if (totalHits === 1) {
-          const newAchievement = await AchievementRepo.unlockAchievement(confessionAuthorId, 'FIRST_HIT');
-          if (newAchievement) {
-              bot.telegram.sendMessage(confessionAuthorId, `🎉 *Achievement Unlocked: ${newAchievement.icon} ${newAchievement.title}!*\n_${newAchievement.description}_`, { parse_mode: 'Markdown' });
-          }
       }
 
       const success = await requestManager.createHitMeRequest(
@@ -171,18 +155,26 @@ export default function hitMeCommand(bot) {
         validationResult.confession,
         isSuperHit
       );
+      if (success !== true) return false;
 
-      return success === true;
+      // Papan peringkat & achievement hanya untuk request yang benar-benar terkirim
+      await LeaderboardRepo.recordAction(confessionAuthorId, 'weekly_hitme_received');
+      const totalHits = await Database.getTotalHitsReceived(confessionAuthorId);
+      if (totalHits === 1) {
+        const newAchievement = await AchievementRepo.unlockAchievement(confessionAuthorId, 'FIRST_HIT');
+        if (newAchievement) {
+          await bot.telegram.sendMessage(confessionAuthorId, `🎉 *Achievement Unlocked: ${newAchievement.icon} ${newAchievement.title}!*\n_${newAchievement.description}_`, { parse_mode: 'Markdown' })
+            .catch((e) => console.error('Gagal kirim achievement:', e.message));
+        }
+      }
+
+      return true;
 
     } catch (error) {
       console.error('Error processing hit me request:', error);
       const errorMessage = '❌ Terjadi kesalahan. Silakan coba lagi nanti.';
 
-      if (ctx.chat.type === 'private') {
-        await ctx.reply(errorMessage);
-      } else {
-        await ctx.telegram.sendMessage(hitterId, errorMessage);
-      }
+      await say(ctx, errorMessage).catch(() => {});
       return false;
     }
   }
@@ -193,8 +185,6 @@ export default function hitMeCommand(bot) {
   async function validateHitMeRequest(confessionAuthorId, hitterId) {
     try {
       console.log('=== VALIDATING HIT ME REQUEST ===');
-
-      await chatManager.syncSessionsWithDatabase();
 
       const hitter = await Database.getUserById(hitterId);
       if (!hitter) {
@@ -216,35 +206,19 @@ export default function hitMeCommand(bot) {
         return { valid: false, message: '❌ Pembuat confession tidak ditemukan atau belum terdaftar.' };
       }
 
-      // Cek dan bersihkan session hitter yang orphaned
-      const hitterInMemory = chatManager.isUserInChat(hitterId);
-      const existingHitterSession = await Database.getActiveChatSession(hitterId);
-
-      if (existingHitterSession && !hitterInMemory) {
-        await chatManager.forceCleanupUserSession(hitterId);
-      } else if (!existingHitterSession && hitterInMemory) {
-        await chatManager.forceCleanupUserSession(hitterId);
-      } else if (existingHitterSession && hitterInMemory) {
+      // Sumber kebenaran: tabel anonymous_chats (via chatManager)
+      if (await chatManager.isUserInChat(hitterId)) {
         return {
           valid: false,
           message: '⚠️ Kamu sudah memiliki chat session yang aktif!\n\nSelesaikan chat yang sedang berlangsung terlebih dahulu.',
           keyboard: Markup.inlineKeyboard([
             [Markup.button.callback('💬 Lanjut Chat', 'continue_chat')],
-            [Markup.button.callback('❌ End Chat', 'end_chat')],
-            [Markup.button.callback('🔧 Force Cleanup', `force_cleanup_${hitterId}`)]
+            [Markup.button.callback('❌ End Chat', 'end_chat')]
           ])
         };
       }
 
-      // Cek dan bersihkan session confessor yang orphaned
-      const confessorInMemory = chatManager.isUserInChat(confessionAuthorId);
-      const confessionOwnerSession = await Database.getActiveChatSession(confessionAuthorId);
-
-      if (confessionOwnerSession && !confessorInMemory) {
-        await chatManager.forceCleanupUserSession(confessionAuthorId);
-      } else if (!confessionOwnerSession && confessorInMemory) {
-        await chatManager.forceCleanupUserSession(confessionAuthorId);
-      } else if (confessionOwnerSession && confessorInMemory) {
+      if (await chatManager.isUserInChat(confessionAuthorId)) {
         return { valid: false, message: '❌ Pembuat confession sedang dalam chat dengan user lain. Coba lagi nanti.' };
       }
 
@@ -261,7 +235,7 @@ export default function hitMeCommand(bot) {
     }
   }
 
-  setupCleanup(chatManager, requestManager);
+  setupCleanup(requestManager);
   console.log('=== Hit Me command initialization complete ===');
 
   return {
@@ -291,7 +265,7 @@ function setupChatManagementHandlers(bot, chatManager) {
     await chatManager.endChatSession(ctx, ctx.from.id);
   });
 
-  bot.action('end_chat', async (ctx) => {
+  bot.action(/^end_chat(?:_\d+)?$/, async (ctx) => {
     await ctx.answerCbQuery();
     await chatManager.endChatSession(ctx, ctx.from.id);
   });
@@ -351,8 +325,8 @@ function setupAdminHandlers(bot, chatManager, requestManager) {
     if (ctx.chat.type !== 'private') return;
     if (!isAdminUser(ctx.from.id)) return ctx.reply('❌ Command ini hanya untuk admin.');
 
-    const activeCount = chatManager.getActiveSessionCount();
-    const pendingCount = requestManager.getPendingRequestCount();
+    const activeCount = await chatManager.getActiveSessionCount();
+    const pendingCount = await requestManager.getPendingRequestCount();
 
     let statusMessage = `📊 *Status Anonymous Chat*\n\n`;
     statusMessage += `👥 Active Chat Users: ${activeCount}\n`;
@@ -360,7 +334,7 @@ function setupAdminHandlers(bot, chatManager, requestManager) {
 
     if (activeCount > 0) {
       statusMessage += `*Active Sessions:*\n`;
-      const activeSessions = chatManager.getAllActiveSessions();
+      const activeSessions = await chatManager.getAllActiveSessions();
       activeSessions.forEach(session => {
         statusMessage += `• Session ${session.sessionId}: `;
         session.users.forEach((user, index) => {
@@ -396,7 +370,7 @@ function setupAdminHandlers(bot, chatManager, requestManager) {
     if (ctx.chat.type !== 'private') return;
     if (!isAdminUser(ctx.from.id)) return ctx.reply('❌ Command ini hanya untuk admin.');
 
-    chatManager.debugActiveUsers();
+    await chatManager.debugActiveUsers();
     await ctx.reply('🔍 Debug info printed to console. Check server logs.');
   });
 
@@ -404,9 +378,10 @@ function setupAdminHandlers(bot, chatManager, requestManager) {
     if (ctx.chat.type !== 'private') return;
     if (!isAdminUser(ctx.from.id)) return ctx.reply('❌ Command ini hanya untuk admin.');
 
-    await ctx.reply('🔄 Syncing sessions with database...');
-    await chatManager.syncSessionsWithDatabase();
-    await ctx.reply('✅ Sessions synced successfully!');
+    // Sesi sekarang hanya ada di DB (tidak ada cache memori): cukup tandai sesi tak aktif > 1 jam
+    await ctx.reply('🔄 Membersihkan sesi tidak aktif...');
+    await ChatManager.cleanupInactiveSessions();
+    await ctx.reply('✅ Selesai.');
   });
 
   bot.command('forceuser', async (ctx) => {
@@ -432,10 +407,10 @@ function setupAdminHandlers(bot, chatManager, requestManager) {
 
 // ─── Cleanup Interval ─────────────────────────────────────────────────────────
 
-function setupCleanup() {
+function setupCleanup(requestManager) {
   setInterval(async () => {
     try {
-      await RequestManager.cleanupExpiredRequests();
+      await requestManager.cleanupExpired();
       await ChatManager.cleanupInactiveSessions();
       console.log('Cleanup job completed successfully.');
     } catch (error) {

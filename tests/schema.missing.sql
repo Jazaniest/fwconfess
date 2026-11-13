@@ -129,3 +129,31 @@ ALTER TABLE `daget_winners` MODIFY COLUMN `amount` INT NULL;
 -- DB produksi butuh migrasi terpisah (lihat STATUS.md).
 ALTER TABLE `user_wallets` MODIFY COLUMN `balance` DECIMAL(18,4) NOT NULL DEFAULT 0;
 ALTER TABLE `coin_transactions` MODIFY COLUMN `amount` DECIMAL(18,4) NOT NULL;
+
+-- Dari README.md (DDL produksi). FK anonymous_chats.confession_id -> confessions dihilangkan di test:
+-- tipe confessions.id test (INT) beda dengan produksi (bigint unsigned).
+-- Dipakai: src/handlers/chat/chat-manager.js, request-manager.js
+CREATE TABLE IF NOT EXISTS `anonymous_chats` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `confession_id`   BIGINT UNSIGNED NOT NULL,
+  `confessor_id`    BIGINT NOT NULL,
+  `hitter_id`       BIGINT NOT NULL,
+  `status`          ENUM('active','ended','expired') NOT NULL DEFAULT 'active',
+  `created_at`      TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `ended_at`        TIMESTAMP NULL DEFAULT NULL,
+  `last_message_at` TIMESTAMP NULL DEFAULT NULL,
+  KEY `confession_id` (`confession_id`),
+  KEY `confessor_id` (`confessor_id`, `status`),
+  KEY `hitter_id` (`hitter_id`, `status`)
+);
+
+CREATE TABLE IF NOT EXISTS `hitme_requests` (
+  `id`                   BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `confession_author_id` BIGINT NOT NULL,
+  `hitter_id`            BIGINT NOT NULL,
+  `confession_id`        BIGINT UNSIGNED NOT NULL,
+  `status`               ENUM('pending','approved','declined','expired') NOT NULL DEFAULT 'pending',
+  `is_super_hit`         TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at`           TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY `confession_author_id` (`confession_author_id`, `status`)
+);
