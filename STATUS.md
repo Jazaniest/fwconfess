@@ -30,7 +30,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
 | Daget (undian hadiah) | src/handlers/daget.js; src/repositories/daget.repo.js | DB | P2 | verified | 60 test di tests/features/daget.test.js. Lihat "Verifikasi daget". Schema produksi `dagetan`/`daget_winners` harus punya kolom yang dipakai kode (lihat schema.missing.sql) |
 | Donasi (/donasi) | src/handlers/donasi/donasi.js:55,60,65 | API/DB (Trakteer) | P3 | unverified | Terdaftar DUA kali: src/bot.js:53 dan server.js:111, handler dobel; `totalAmount`/`totalCount` tidak dipakai |
-| Cari tag (/caritagar, /tag) | src/commands/search.js:15 | DB | P3 | unverified | |
+| Cari tag (/caritagar, /tag) | src/commands/search.js; src/repositories/confession.repo.js | DB | P3 | verified | 28 test di tests/features/search-tag.test.js (24 gagal di kode lama). Lihat "Verifikasi cari tag". Fitur dimatikan secara default (`feature_tagging_enabled`) |
 | /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
 | Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js; src/handlers/admin/*.js | DB, config | P2 | partial | Alur input teks (rate limit, rank, harga, promote, referral, iklan, cari user, ban/unban) dipulihkan & dites (29 test, tests/features/admin-panel.test.js). Laporan (reports) dan broadcast kini dites (admin-reports.test.js, admin-broadcast.test.js). BELUM dites: isi statistik, CRUD definisi rank, detail user. Lihat "Verifikasi panel admin" |
 | Admin: toggle referral | src/commands/admin.js:162 | config | P3 | verified | Tombol `admin_ref_toggle_feature` & `admin_ad_toggle_feature` kini berfungsi (import `configService`). Tercakup di start.test.js |
@@ -422,3 +422,19 @@ Terbuka:
 - Menu Broadcast, Blacklist, Logs dan kartu Broadcast di dashboard dihapus (route tidak ada -> 404). `tests/features/admin-web-nav.test.js` (2 test): semua tautan `/admin/...` di dashboard menghasilkan halaman (bukan 404/500). Suite penuh: 26 file / 746 test lulus.
 - Catatan test: `users.ejs` dan `settings.ejs` memakai `csrfToken` (diisi `csurf` di server.js); app test mengisi nilai tiruan. Halaman web lain (users, confessions, chat, donations, statistics, settings POST) baru dites sebatas "bisa dirender"; isi/aksinya belum.
 - Belum dites: login/logout admin web (bcrypt + session), `POST /admin/settings`, kolom `users.confession_count`/tabel `dagetan` pada statistik.
+
+## Verifikasi cari tag
+Test: `tests/features/search-tag.test.js` (28 test; `searchCommand` asli + alur end-to-end via `confessCommand`, MySQL test). Suite penuh: 27 file / 774 test lulus; lint 0 error.
+Bug yang diperbaiki (`commands/search.js`):
+- **Pencarian tidak pernah menemukan apa pun:** menfess menyimpan tag lengkap dengan `#` (`"#cinta,#galau"`), sedangkan pencarian memakai `FIND_IN_SET('cinta', tags)` (tanpa `#`). Kini dicari `#cinta`. Terbukti end-to-end: menfess yang dikirim lewat bot ("... #Galau #cinta") ditemukan dengan `/tag galau`.
+- **Menampilkan menfess yang tidak terbit** (pending/failed/deleted) lengkap dengan tautan `.../null`; kini hanya `status = 'published'` (menfess yang dihapus admin lewat laporan otomatis tersingkir).
+- **Tautan channel salah:** `t.me/<id>/<pesan>` (tanpa `c/`) tidak membuka pesan di channel privat; kini `t.me/c/<id>/<pesan>`, dan dihilangkan bila id pesan tidak ada. `TARGET_CHANNEL_ID` kosong tidak lagi melempar.
+- **Markdown:** isi menfess dan nama tag (mis. `kata_kunci`) tidak di-escape -> pesan ditolak Telegram. Kini di-escape.
+- **Paginasi** (sebelumnya "TODO", hanya 5 teratas): kini 5 per halaman dengan tombol Sebelumnya/Selanjutnya (`tag_page_<tag>_<offset>`), offset di luar jangkauan kembali ke halaman 1, "message is not modified" dijawab tanpa error.
+- **Argumen:** `/tag  cinta` (spasi ganda), `/tag@namabot cinta`, `/tag cin-ta`, nama > 40 karakter, atau `##x` diproses/ditolak dengan benar (nama tag hanya `\w`, sama dengan hashtag yang disimpan menfess).
+- SQL dipindah ke `ConfessionRepo.searchPublishedByTag`; urutan terbaru dulu dengan pemutus seri `id`.
+Terbuka:
+1. Hashtag menfess dibatasi `#\w+` (ASCII): tag beraksara non-Latin (mis. `#cinta💔`, huruf beraksen) terpotong/tidak tersimpan utuh; tidak diubah.
+2. Menfess lama yang dibuat sebelum kolom `tags` terisi tidak punya tag, jadi tidak bisa ditemukan.
+3. Hasil pencarian terbuka untuk semua user (juga di grup) dan tidak memeriksa privasi/ban penulis; hanya isi dan tautan yang ditampilkan.
+4. `tags` disimpan dengan huruf asli; pencarian mengandalkan collation case-insensitive pada kolom (`tags` di produksi harus bukan `_bin`).

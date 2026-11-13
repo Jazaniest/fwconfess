@@ -180,3 +180,18 @@ export async function recordConfessionSent(telegramId) {
 export async function markConfessionDeleted(confessionId) {
   await db.query("UPDATE `confessions` SET `status` = 'deleted' WHERE `id` = ?", [confessionId]);
 }
+
+/**
+ * Cari menfess TERBIT berdasarkan satu hashtag. Kolom `tags` menyimpan hashtag lengkap dengan '#',
+ * dipisah koma (mis. "#cinta,#galau"), sehingga `tag` harus diberikan dengan '#'.
+ * @returns {Promise<{rows: object[], total: number}>}
+ */
+export async function searchPublishedByTag(tag, limit = 5, offset = 0) {
+  const where = "FIND_IN_SET(?, `tags`) AND `status` = 'published'";
+  const [rows] = await db.query(
+    `SELECT * FROM \`confessions\` WHERE ${where} ORDER BY \`created_at\` DESC, \`id\` DESC LIMIT ? OFFSET ?`,
+    [tag, limit, offset]
+  );
+  const [[{ total }]] = await db.query(`SELECT COUNT(*) AS total FROM \`confessions\` WHERE ${where}`, [tag]);
+  return { rows, total: Number(total) };
+}
