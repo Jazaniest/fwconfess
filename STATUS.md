@@ -6,7 +6,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 |---|---|---|---|---|---|
 | Bootstrap server + keep-alive | server.js:52, 46 | Express, bot | P1 | unverified | Mode webhook di server.js:57-64 |
 | Middleware session/maintenance/ban/badge | src/bot.js:36-39 | DB, config | P1 | broken | tabel `user_bans` belum ada (ban middleware / `getActiveBan`, ban.repo.js:30) |
-| /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | unverified | |
+| /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | verified | 36 test di tests/features/start.test.js. Lihat "Verifikasi /start" |
 | Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | verified | 23 test di tests/features/register.test.js lulus (alur penuh, input bermasalah, kode referral dari /start). Lihat "Verifikasi registrasi". Produksi: kolom `users.referrer_id` harus ada |
 | Kirim menfess (btn_confess, /menfess, /cancel) | src/commands/confess.js:37,86; start.js:94 | DB, channel Telegram | P1 | verified | Tombol -> teks -> DB -> grup diskusi -> channel -> tombol, diuji 50 test (tests/features/confess.test.js, tests/repositories/confession.repo.test.js) dengan Telegram di-stub. Belum diuji: command `/menfess` (start.js:94), pengiriman ke Telegram asli. Pertanyaan terbuka 1-5 dan 7 sudah diputuskan & diperbaiki (lihat "Keputusan menfess"); #6 (escape Markdown) dites manual oleh pemilik, belum dikonfirmasi |
 | Router teks global (chat/register/confess/profil) | src/bot.js:59,62 | DB | P1 | unverified | Urutan handler `bot.on('text')` kritis |
@@ -33,7 +33,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Cari tag (/caritagar, /tag) | src/commands/search.js:15 | DB | P3 | unverified | |
 | /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
 | Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js:52-200 (dipasang start.js:62) | DB, config | P2 | broken | tabel `user_bans`, `action_rate_limits` belum ada; kolom `users.confession_count`, `is_cofounder` belum ada. Tombol referral: `configService` tidak di-import (admin.js:164,166,189,191, no-undef) -> ReferenceError saat diklik |
-| Admin: toggle referral | src/commands/admin.js:34 | config | P3 | dead | `handleAdminReferralToggle` diimpor tapi tidak dipakai |
+| Admin: toggle referral | src/commands/admin.js:162 | config | P3 | verified | Tombol `admin_ref_toggle_feature` & `admin_ad_toggle_feature` kini berfungsi (import `configService`). Tercakup di start.test.js |
 | Referral rewards | src/services/referral.service.js | DB | P2 | unverified | BUKAN dead: reward cair saat pembelian rank pertama (payment.js triggerReferralReward, sesuai docs/02-referral-system.md), bukan saat daftar. Service punya test (5/5); trigger via webhook payment belum dites. Tabel `referral_rewards`, `referral_payouts` & kolom `users.referrer_id`, `is_cofounder` perlu ada di produksi |
 | Panel admin web (login, user, confession, report, chat, donasi, statistik, settings, suspend/activate) | src/routes/admin.js:54-208 | DB, EJS, bcrypt, session | P3 | unverified | halaman user/statistik ikut terdampak kolom `users.confession_count` dan tabel `dagetan` (kolom `status` ada, aman). `ejs` dilaporkan knip tidak terpakai langsung (dipakai via view engine) |
 | Middleware admin/ban/membership/private-chat | src/middleware/*.js | DB | P2 | unverified | |
@@ -41,7 +41,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | `test.js` (root) | test.js | - | P3 | dead | knip: file tidak dipakai, bukan test vitest |
 | `src/commands/database.js` | src/commands/database.js | DB | P3 | unverified | Banyak export tak terpakai (`dbCreateDaget`, `dbGetDagetById`, dll.; knip 59 unused exports) |
 | Format teks (formatters) | src/utils/formatters.js:121 | murni logika | P3 | broken | lint error no-useless-escape `\[` (kosmetik) |
-| Start: blok kosong | src/commands/start.js:140 | - | P3 | broken | lint error no-empty (menelan error diam-diam) |
+| Start: blok kosong | src/commands/start.js:140 | - | P3 | fixed | `no-empty` diperbaiki (deleteMessage `.catch`) |
 
 ## Temuan lintas fitur
 - lint.txt: 112 masalah (18 error), sebagian besar di salinan `.claude/worktrees/` (harus dikecualikan di eslint/knip).
@@ -242,3 +242,21 @@ Test: tests/features/topup.test.js (36 test). Seluruh suite lulus.
 - `/topup` kini tidak melempar bila `TRAKTEER_URL` kosong/tidak valid ("Top up belum tersedia").
 - **PERLU DICOBA DI TRAKTEER ASLI sebelum dipercaya:** (1) bahwa `supporter_message` dari query `?supporter_message=` benar-benar muncul di payload webhook (asumsi sama dengan alur rank/UPGRADE yang sudah ada), (2) `price` di payload = total bayar. Paket Rp10.000 = 10 koin; coba satu transaksi nyata dan cek `coin_transactions`.
 - Harga paket: 10 koin Rp10.000, 50 koin Rp45.000, 100 koin Rp80.000 (nilai lama, tidak diubah).
+
+## Verifikasi /start
+Test: tests/features/start.test.js (36 test; 18 gagal di kode lama). Seluruh suite: 15 file / 364 test lulus.
+### Bug diperbaiki
+1. Tombol Bantuan: `help_menfess`, `help_chat`, `help_commands` menampilkan `undefined` (kunci `LEGAL_TEXTS` dihitung salah dengan `split('_')[1]`) -> Telegram menolak edit. Kini kunci benar.
+2. Tombol "📜 Lihat Menfess" di menu utama TIDAK punya handler (tombol mati). Kini menampilkan 5 menfess published terakhir milik user (80 karakter + tanggal + link channel), teks polos.
+3. `check_membership`: `setTimeout(() => showMainMenu(ctx), 1500)` tanpa catch -> bila gagal jadi unhandled rejection (proses Node bisa mati). Kini ditangkap.
+4. Membership: status `restricted` selalu dianggap anggota, padahal Telegram memakai `restricted` + `is_member=false` untuk user yang sudah KELUAR. Kini cek `is_member`.
+5. Kode referral: `parseInt` longgar menerima "123abc", "1e3" -> referrer salah. Kini hanya angka murni (maks 15 digit, > 0, bukan id sendiri).
+6. `/start` di grup menampilkan menu (dan Admin Panel untuk admin!) di chat umum. Kini hanya chat pribadi.
+7. Admin Panel: teks menampilkan literal `
+
+` (escape ganda) dan nama admin bermarkdown (`_`, `*`) merusak pesan. Kini diperbaiki.
+8. admin.js: `configService` tidak di-import -> ReferenceError saat tombol toggle referral/iklan diklik; dan `answerCbQuery` dipanggil dua kali (error Telegram setelah nilai berubah). Kini keduanya benar.
+### Catatan / belum
+- URL tombol Join Channel/Grup di-hardcode (`t.me/fwb_confess`, `t.me/fwb_confesschat`) di middleware/membership.js; tidak dari env. Tidak diubah.
+- **Dua mekanisme config tidak sinkron:** `configService` (cache memori yang dimuat saat start) vs `Database.getConfig/setConfig` (langsung DB). `handlers/admin/admin-settings.js` menyimpan batas iklan (`ads_watch_daily_limit`) dengan `Database.setConfig`, tetapi `watchAd.js` membacanya dari `configService` -> perubahan baru berlaku setelah bot restart. Perlu dibereskan di sesi "Panel admin bot / feature flag".
+- Cek membership memakai 2 panggilan `getChatMember` per /start (dan tiap /menfess); tanpa cache.

@@ -1,7 +1,7 @@
 import { Markup } from 'telegraf';
 import adminPanel from './admin.js';
 import { checkMembership, showJoinRequirement } from '../middleware/membership.js';
-import { showMainMenu } from '../handlers/start.handler.js';
+import { showMainMenu, showMyConfessions } from '../handlers/start.handler.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
 
 // --- Teks Bantuan & Kebijakan ---
@@ -71,12 +71,13 @@ export default function startCommand(bot) {
     return next();
   }
 
-  bot.start(async (ctx) => {
+  bot.start(privateChatOnly('Gunakan /start di chat pribadi dengan bot.'), async (ctx) => {
     const userId = ctx.from.id;
     const payload = ctx.startPayload;
-    if (payload) {
-      const referrerId = parseInt(payload.trim(), 10);
-      if (!isNaN(referrerId) && referrerId !== userId) {
+    // Kode referral = telegram_id numerik murni (parseInt longgar menerima "123abc" / "1e3")
+    if (payload && /^[0-9]{1,15}$/.test(payload.trim())) {
+      const referrerId = Number(payload.trim());
+      if (referrerId > 0 && referrerId !== userId) {
         ctx.session.referrerId = referrerId;
       }
     }
@@ -111,7 +112,8 @@ export default function startCommand(bot) {
       return ctx.editMessageText('❌ Anda masih belum bergabung.', Markup.inlineKeyboard([[Markup.button.callback('🔄 Cek Lagi', 'check_membership')]])).catch(() => {});
     }
     await ctx.editMessageText('✅ Keanggotaan berhasil diverifikasi!').catch(() => {});
-    setTimeout(() => showMainMenu(ctx), 1500);
+    // Error di timer tidak boleh jadi unhandled rejection (proses Node bisa mati)
+    setTimeout(() => showMainMenu(ctx).catch((e) => console.error('Gagal menampilkan menu setelah verifikasi:', e.message)), 1500);
   });
 
   bot.action('btn_help', async (ctx) => {
@@ -125,7 +127,8 @@ export default function startCommand(bot) {
   const helpActions = ['help_menfess', 'help_chat', 'help_rules', 'help_commands', 'help_privacy'];
   helpActions.forEach(action => {
       bot.action(action, async (ctx) => {
-          const key = action === 'help_privacy' ? 'privacy' : action.split('_')[1];
+          // Kunci LEGAL_TEXTS: privacy & rules tanpa awalan; help_menfess/help_chat/help_commands memakai nama aksi penuh
+          const key = action === 'help_privacy' ? 'privacy' : action === 'help_rules' ? 'rules' : action;
           await ctx.answerCbQuery();
           await ctx.editMessageText(LEGAL_TEXTS[key], {
               parse_mode: 'Markdown',
@@ -134,10 +137,15 @@ export default function startCommand(bot) {
       });
   });
 
+  bot.action('btn_view', async (ctx) => {
+    await ctx.answerCbQuery();
+    await showMyConfessions(ctx);
+  });
+
   bot.action('back_to_main', async (ctx) => {
     await ctx.answerCbQuery();
     // Hapus pesan sebelumnya untuk kebersihan
-    try { await ctx.deleteMessage(); } catch(e) {}
+    await ctx.deleteMessage().catch(() => {}); // pesan lama mungkin sudah terhapus / terlalu tua
     await showMainMenu(ctx);
   });
 

@@ -4,6 +4,7 @@
  */
 import { Markup } from 'telegraf';
 import { Database } from './database.js';
+import { configService } from '../services/config.service.js';
 import { isAdmin, adminMiddleware } from '../middleware/admin-auth.js';
 import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 
@@ -54,7 +55,7 @@ export default function adminPanel(bot, targetChannelId) {
   const adminInputState = new Map();
 
   async function showAdminMenu(ctx) {
-    const adminText = `👑 *Admin Panel*\\n\\nSelamat datang Admin ${ctx.from.first_name}!\\n\\nPilih opsi pengelolaan:`;
+    const adminText = `👑 *Admin Panel*\n\nSelamat datang Admin ${String(ctx.from.first_name || '').replace(/[_*`[]/g, '')}!\n\nPilih opsi pengelolaan:`;
     const buttons = [
       [Markup.button.callback('📊 Statistik Bot', 'admin_stats'), Markup.button.callback('👥 Kelola User', 'admin_users')],
       [Markup.button.callback('📋 Laporan User', 'admin_reports'), Markup.button.callback('🚫 Ban/Unban User', 'admin_ban')],
@@ -159,7 +160,6 @@ export default function adminPanel(bot, targetChannelId) {
   // Referral System
   bot.action('admin_referral_settings', adminMiddleware, handleAdminReferralSettings);
   bot.action('admin_ref_toggle_feature', adminMiddleware, async (ctx) => {
-      await ctx.answerCbQuery();
       const key = 'feature_referral_enabled';
       const current = configService.get(key, '0');
       const newValue = current === '1' ? '0' : '1';
@@ -184,7 +184,6 @@ export default function adminPanel(bot, targetChannelId) {
   bot.action('admin_ad_settings', adminMiddleware, handleAdminAdSettings);
   bot.action('admin_ad_set_limit', adminMiddleware, (ctx) => handleAdminAdSetLimit(ctx, adminInputState));
   bot.action('admin_ad_toggle_feature', adminMiddleware, async (ctx) => {
-    await ctx.answerCbQuery();
     const key = 'feature_watch_ad_enabled';
     const current = configService.get(key, '0');
     const newValue = current === '1' ? '0' : '1';

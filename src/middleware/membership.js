@@ -4,6 +4,12 @@
  */
 import { Markup } from 'telegraf';
 
+// 'restricted' dipakai Telegram juga untuk user yang SUDAH KELUAR tapi masih dibatasi (is_member=false).
+function isActiveMember(chatMember) {
+  if (['member', 'administrator', 'creator'].includes(chatMember.status)) return true;
+  return chatMember.status === 'restricted' && chatMember.is_member !== false;
+}
+
 /**
  * Periksa apakah user sudah bergabung di channel dan grup diskusi.
  * @param {import('telegraf').Context} ctx
@@ -16,10 +22,10 @@ export async function checkMembership(ctx, userId) {
 
   try {
     const channelMember = await ctx.telegram.getChatMember(channelId, userId);
-    const isChannelMember = ['member', 'administrator', 'creator', 'restricted'].includes(channelMember.status);
+    const isChannelMember = isActiveMember(channelMember);
 
     const groupMember = await ctx.telegram.getChatMember(groupId, userId);
-    const isGroupMember = ['member', 'administrator', 'creator', 'restricted'].includes(groupMember.status);
+    const isGroupMember = isActiveMember(groupMember);
 
     return { isChannelMember, isGroupMember, channelId, groupId };
   } catch (error) {
