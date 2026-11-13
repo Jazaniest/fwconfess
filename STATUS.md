@@ -28,7 +28,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Leaderboard | src/commands/leaderboard.js; src/repositories/leaderboard.repo.js | DB | P2 | verified | 34 test di tests/features/leaderboard.test.js (14 gagal di kode lama). Lihat "Verifikasi leaderboard". "Top Donatur" disembunyikan (donasi tidak dicatat) |
 | Cron reset mingguan | src/bot.js; src/jobs/weekly-reset.js | DB, Telegram | P2 | verified (job) | `runWeeklyReset` dites langsung (badge + pengumuman, pergantian tahun). Penjadwalan cron di `startBot()` ('1 0 * * 1') belum dites |
 | Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
-| Daget (bagi-bagi koin) | src/handlers/daget.js:173-254 | DB, ekonomi | P2 | broken | tabel `dagetan`/`daget_winners` ada tapi kolom beda dengan kode (`title`, `ranks`, `created_by`, `drawn_at`, `telegram_id`, `username` belum ada; `message_id`, `creator_id`, `amount` NOT NULL tak diisi). Variabel `winnerCount`, `pool` tidak dipakai (lint:295) |
+| Daget (undian hadiah) | src/handlers/daget.js; src/repositories/daget.repo.js | DB | P2 | verified | 60 test di tests/features/daget.test.js. Lihat "Verifikasi daget". Schema produksi `dagetan`/`daget_winners` harus punya kolom yang dipakai kode (lihat schema.missing.sql) |
 | Donasi (/donasi) | src/handlers/donasi/donasi.js:55,60,65 | API/DB (Trakteer) | P3 | unverified | Terdaftar DUA kali: src/bot.js:53 dan server.js:111, handler dobel; `totalAmount`/`totalCount` tidak dipakai |
 | Cari tag (/caritagar, /tag) | src/commands/search.js:15 | DB | P3 | unverified | |
 | /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
@@ -346,3 +346,20 @@ Catatan / terbuka:
 2. `ad_view_tokens` yang kedaluwarsa tidak pernah dibersihkan (status tidak diubah ke `expired`).
 3. Saldo gratis dipakai di confession.handler (tercakup confess.test.js); pengurangan setelah kirim bisa terpakai dua kali pada dua pesan bersamaan (tidak diubah).
 4. Panel admin (`admin_ad_toggle_feature`, set batas harian) tercakup di start.test.js / admin-panel.test.js.
+
+## Verifikasi daget
+Test: `tests/features/daget.test.js` (60 test; `dagetCommand` asli + MySQL test; hanya `Date` dipalsukan; timer panjang dicatat). Suite penuh: 22 file / 649 test lulus (2x berturut-turut); lint 0 error.
+Bug yang diperbaiki:
+- **Zona waktu:** waktu undian diketik user dibaca sebagai zona waktu server, ditampilkan sebagai WIB; sekarang selalu WIB (UTC+7). Penyimpanan `draw_at` memakai `toISOString()` (UTC) ke kolom DATETIME yang dibaca mysql2 sebagai waktu lokal: terbukti bergeser -7 jam setelah dibaca ulang di server UTC+7 (restart bot -> undian jatuh 7 jam lebih awal). Kini Date dikirim langsung ke mysql2 (bolak-balik konsisten). **Baris daget lama di produksi yang dibuat dengan kode lama dan ditulis dari server non-UTC mungkin bergeser.**
+- **Timer > 24,8 hari:** `setTimeout` dengan delay > 2^31-1 ms langsung berjalan -> daget jauh ke depan diundi seketika. Kini timer dipecah dan dihitung ulang.
+- **Undian ganda:** pengecekan `status === 'waiting'` tidak atomik; dua pemicu (dua instance/restart) bisa menyimpan pemenang dua kali dan mengumumkan dua kali. Kini `dbDrawDaget` mengklaim status dan menyimpan pemenang dalam satu transaksi (`UPDATE ... WHERE status='waiting'`); pembatalan juga bersyarat.
+- **Klik ganda "Ya, Buat":** membuat dua daget; sesi kini ditutup sebelum menulis ke DB.
+- **Tanggal tak ada** (31/02 jadi 03/03) kini ditolak; input salah di setiap langkah kini dijawab pesan (sebelumnya diam); teks langkah 2-4 dan layar konfirmasi tadinya terpotong ("...") dan tanpa format waktu -> ditulis lengkap, konfirmasi memuat rank, jumlah pemenang, waktu WIB, dan jumlah peserta saat ini.
+- **Rank:** pilihan rank di wizard kini dari `rank_confession_limits` (rank aktif; fallback daftar bawaan bila tabel kosong). Sebelumnya daftar tetap (bronze/gold/...) sehingga rank buatan admin (mis. `vip`) tidak bisa dipilih dan pemiliknya tak pernah menang.
+- Waktu undian dicek ulang saat konfirmasi (user bisa menunggu lama). Kegagalan pengumuman ke channel tidak lagi membuat pesan "Gagal membuat daget" padahal daget sudah tersimpan. Kontak admin di pesan pemenang (`@jzxty` tertanam di kode) kini dari `ADMIN_USERNAME`. Teks di grup dari user yang sedang dalam wizard tidak lagi dianggap input. `ranks` rusak tidak melempar. Kegagalan `syncScheduler` kini ditangkap (sebelumnya unhandled rejection).
+Terbuka:
+1. **Siapa boleh membuat daget?** Tombol "Daget" ada di menu semua user dan `daget_create` tanpa cek admin/rank: siapa pun bisa membuat dan mengumumkan daget ke channel (risiko spam). Hadiah diklaim lewat admin. Perlu pembatasan (admin saja / rank tertentu / batas per hari)?
+2. Daget tidak punya fitur batal/ubah setelah dibuat (hanya otomatis batal jika tanpa peserta); tidak ada cek peserta saat dibuat selain info jumlah.
+3. Pemenang tidak dibatasi per user lintas daget; admin/pembuat bisa ikut menang.
+4. Hadiah tidak ada di model data (hanya judul); pembagian dilakukan manual oleh admin.
+5. Tabel produksi `dagetan`/`daget_winners` dibuat dari asumsi (schema.missing.sql); cek DB produksi.

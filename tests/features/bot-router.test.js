@@ -18,6 +18,7 @@ const GROUP = Number(process.env.DISCUSSION_GROUP_ID);
 const TABLES = [
   'users', 'confessions', 'anonymous_chats', 'hitme_requests', 'action_rate_limits', 'user_bans',
   'rank_confession_limits', 'bot_config', 'leaderboards', 'achievements', 'user_achievements', 'user_badges',
+  'dagetan', 'daget_winners', // setupBot() menyinkronkan scheduler daget dari tabel ini
 ];
 
 const q = async (sql, params = []) => (await db.query(sql, params))[0];

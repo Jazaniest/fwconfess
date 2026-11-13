@@ -1,0 +1,514 @@
+// Fitur P2: Daget (undian hadiah): daftar, wizard pembuatan (4 langkah), scheduler, undian.
+// Memakai dagetCommand asli + MySQL test; hanya Telegram yang di-stub. Hanya `Date` dipalsukan saat perlu.
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import dagetCommand, { parseDrawTime } from '../../src/handlers/daget.js';
+import { dbCreateDaget, dbGetDagetById, dbDrawDaget } from '../../src/repositories/daget.repo.js';
+import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { command, textMessage, callbackQuery } from '../helpers/updates.js';
+import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
+
+const CHANNEL = process.env.TARGET_CHANNEL_ID;
+const GROUP = process.env.DISCUSSION_GROUP_ID;
+const CREATOR = 111111;
+const TABLES = ['users', 'rank_confession_limits', 'dagetan', 'daget_winners', 'bot_config'];
+const MAX_TIMEOUT = 2 ** 31 - 1;
+
+const q = async (sql, params = []) => (await db.query(sql, params))[0];
+const same = (a, b) => String(a) === String(b);
+
+// Timer panjang (> 10 menit) dicatat dan tidak dijalankan; timer pendek (mysql2/telegraf) tetap asli.
+let longTimers;
+const realSetTimeout = globalThis.setTimeout;
+
+function buildBot(opts) {
+  const bot = createTestBot(opts);
+  const daget = dagetCommand(bot, CHANNEL, GROUP);
+  bot.on('text', async (ctx, next) => {
+    if (daget.isUserInDagetSession(ctx) && (await daget.handleDagetText(ctx))) return;
+    return next();
+  });
+  return bot;
+}
+const toChat = (bot, id) => bot.callsTo('sendMessage').filter((c) => same(c.payload.chat_id, id));
+const lastTo = (bot, id) => toChat(bot, id).at(-1)?.payload;
+const say = (bot, text, userId = CREATOR, o = {}) => sendUpdate(bot, textMessage(text, { userId, ...o }));
+const click = (bot, data, userId = CREATOR) => sendUpdate(bot, callbackQuery(data, { userId }));
+const dagetan = () => q('SELECT * FROM dagetan ORDER BY id');
+const winnersOf = (id) => q('SELECT telegram_id, username FROM daget_winners WHERE daget_id = ?', [id]);
+
+/** Format DD/MM/YYYY HH:MM dalam WIB untuk sebuah Date. */
+function wib(date) {
+  const d = new Date(date.getTime() + 7 * 3600 * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+const inFuture = (ms) => new Date(Math.floor((Date.now() + ms) / 60000) * 60000);
+
+/** Jalankan wizard sampai layar konfirmasi. */
+async function toConfirm(bot, { title = 'Giveaway Pulsa', ranks = ['vip'], winners = '2', when = inFuture(2 * 3600_000) } = {}) {
+  await click(bot, 'daget_create');
+  await say(bot, title);
+  for (const r of ranks) await click(bot, `daget_rank_${r}`);
+  await click(bot, 'daget_rank_confirm');
+  await say(bot, winners);
+  await say(bot, wib(when));
+  return when;
+}
+
+describe('fitur daget', () => {
+  beforeEach(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    longTimers = [];
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, ms, ...args) => {
+      if (ms > 600_000) {
+        longTimers.push(ms);
+        return 0;
+      }
+      return realSetTimeout(fn, ms, ...args);
+    });
+    process.env.ADMIN_USERNAME = '@pengelola';
+    await resetDb(TABLES);
+    await db.query(
+      `INSERT INTO rank_confession_limits (\`rank\`, max_count, is_active, hitme_max_count, showme_max_count) VALUES
+       ('member', 1, 1, 1, 1), ('vip', 5, 1, 5, 5), ('lama', 9, 0, 9, 9)`
+    );
+    await seedUser({ telegram_id: CREATOR, username: 'pembuat', rank: 'member' });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    delete process.env.ADMIN_USERNAME;
+    await resetDb(['dagetan', 'daget_winners']); // jangan wariskan daget ke file test lain (setupBot menyinkronkan scheduler)
+    await closeDb();
+  });
+
+  describe('parseDrawTime', () => {
+    it('waktu dibaca sebagai WIB (UTC+7) apa pun zona server', () => {
+      expect(parseDrawTime('25/12/2026 20:00').toISOString()).toBe('2026-12-25T13:00:00.000Z');
+      expect(parseDrawTime('01/01/2027 00:30').toISOString()).toBe('2026-12-31T17:30:00.000Z');
+    });
+    it('spasi berlebih di antara tanggal dan jam diterima; tepi dipangkas', () => {
+      expect(parseDrawTime('  25/12/2026   20:00 ')).toBeInstanceOf(Date);
+    });
+    it('tahun kabisat', () => {
+      expect(parseDrawTime('29/02/2028 10:00')).toBeInstanceOf(Date);
+      expect(parseDrawTime('29/02/2027 10:00')).toBeNull();
+    });
+    it.each([
+      ['31/02/2026 10:00'], ['32/01/2026 10:00'], ['00/01/2026 10:00'], ['10/13/2026 10:00'],
+      ['25/12/2026 24:00'], ['25/12/2026 20:60'], ['25-12-2026 20:00'], ['25/12/26 20:00'], ['besok jam 8'], [''],
+    ])('tidak valid: %j', (input) => {
+      expect(parseDrawTime(input)).toBeNull();
+    });
+  });
+
+  describe('repo: tanggal bolak-balik', () => {
+    it('draw_at yang disimpan dibaca kembali sama (tanpa pergeseran zona waktu)', async () => {
+      const when = new Date(Math.floor(Date.now() / 1000) * 1000 + 3 * 3600_000);
+      const id = await dbCreateDaget('Tes', 1, ['vip'], when, CREATOR);
+      const row = await dbGetDagetById(id);
+      expect(new Date(row.draw_at).getTime()).toBe(when.getTime());
+    });
+  });
+
+  describe('daftar daget', () => {
+    it('kosong: pesan + tombol buat', async () => {
+      const bot = buildBot();
+      await sendUpdate(bot, command('daget'));
+      expect(lastTo(bot, CREATOR).text).toMatch(/Tidak ada daget/);
+      const data = lastTo(bot, CREATOR).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+      expect(data).toEqual(['daget_create', 'back_to_main']);
+    });
+
+    it('menampilkan daget aktif (judul di-escape, rank, jumlah pemenang); yang sudah selesai tidak', async () => {
+      await db.query(
+        `INSERT INTO dagetan (title, winner_count, ranks, draw_at, created_by, status) VALUES
+         ('Pulsa_50rb', 3, '["vip"]', NOW() + INTERVAL 1 DAY, ?, 'waiting'),
+         ('Sudah Selesai', 1, '["vip"]', NOW() - INTERVAL 1 DAY, ?, 'drawn')`,
+        [CREATOR, CREATOR]
+      );
+      const bot = buildBot();
+      await sendUpdate(bot, command('daget'));
+      const t = lastTo(bot, CREATOR).text;
+      expect(t).toMatch(/Daget Aktif \(1\)/);
+      expect(t).toContain('Pulsa\\_50rb');
+      expect(t).toMatch(/Pemenang: 3 orang/);
+      expect(t).toMatch(/WIB/);
+      expect(t).not.toContain('Sudah Selesai');
+    });
+
+    it('ranks rusak (bukan JSON): tidak melempar', async () => {
+      await db.query("INSERT INTO dagetan (title, winner_count, ranks, draw_at, status) VALUES ('X1', 1, 'bukan-json', NOW() + INTERVAL 1 DAY, 'waiting')");
+      const bot = buildBot();
+      await sendUpdate(bot, command('daget'));
+      expect(bot.errors).toHaveLength(0);
+      expect(lastTo(bot, CREATOR).text).toContain('X1');
+    });
+
+    it('btn_daget menampilkan daftar', async () => {
+      const bot = buildBot();
+      await click(bot, 'btn_daget');
+      expect(lastTo(bot, CREATOR).text).toMatch(/Tidak ada daget/);
+    });
+
+    it('/daget di grup diabaikan', async () => {
+      const bot = buildBot();
+      await sendUpdate(bot, command('daget', '', { chatType: 'supergroup' }));
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+    });
+  });
+
+  describe('wizard pembuatan', () => {
+    it('alur penuh: daget tersimpan, diumumkan ke channel, dijadwalkan', async () => {
+      const bot = buildBot();
+      const when = await toConfirm(bot);
+      const confirm = lastTo(bot, CREATOR);
+      expect(confirm.text).toMatch(/Konfirmasi Daget/);
+      expect(confirm.text).toMatch(/Giveaway Pulsa/);
+      expect(confirm.text).toMatch(/Peserta memenuhi syarat saat ini: 0 orang/);
+      expect(confirm.text).toMatch(/2 orang/);
+      expect(confirm.text).toContain('WIB');
+
+      await click(bot, 'daget_confirm_yes');
+      const [row] = await dagetan();
+      expect(row.title).toBe('Giveaway Pulsa');
+      expect(row.winner_count).toBe(2);
+      expect(JSON.parse(row.ranks)).toEqual(['vip']);
+      expect(String(row.created_by)).toBe(String(CREATOR));
+      expect(row.status).toBe('waiting');
+      expect(new Date(row.draw_at).getTime()).toBe(when.getTime());
+      expect(toChat(bot, CHANNEL)).toHaveLength(1);
+      expect(toChat(bot, CHANNEL)[0].payload.text).toMatch(/Daget Baru Telah Dibuat/);
+      expect(lastTo(bot, CREATOR).text).toMatch(/Berhasil Dibuat/);
+    });
+
+    it('pilihan rank berasal dari rank aktif di rank_confession_limits (rank nonaktif tidak ada)', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_create');
+      await say(bot, 'Judul Tes');
+      const data = lastTo(bot, CREATOR).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+      expect(data).toContain('daget_rank_vip');
+      expect(data).toContain('daget_rank_member');
+      expect(data).not.toContain('daget_rank_lama');
+    });
+
+    it('tabel rank kosong: memakai daftar bawaan', async () => {
+      await db.query('DELETE FROM rank_confession_limits');
+      const bot = buildBot();
+      await click(bot, 'daget_create');
+      await say(bot, 'Judul Tes');
+      const data = lastTo(bot, CREATOR).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+      expect(data).toContain('daget_rank_gold');
+    });
+
+    it('toggle rank: pilih -> terpilih, pilih lagi -> batal; "semua" menandai semua', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_create');
+      await say(bot, 'Judul Tes');
+      await click(bot, 'daget_rank_vip');
+      const labels = () => bot.callsTo('editMessageReplyMarkup').at(-1).payload.reply_markup.inline_keyboard.flat().map((b) => b.text);
+      expect(labels().find((l) => /Vip/.test(l))).toMatch(/✅/);
+      await click(bot, 'daget_rank_vip');
+      expect(labels().find((l) => /Vip/.test(l))).toMatch(/⬜/);
+      await click(bot, 'daget_rank_all');
+      expect(labels()[0]).toMatch(/Semua Rank/);
+      expect(labels().filter((l) => /✅/.test(l)).length).toBeGreaterThanOrEqual(3);
+    });
+
+    it('lanjut tanpa rank: alert, tetap di langkah rank', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_create');
+      await say(bot, 'Judul Tes');
+      await click(bot, 'daget_rank_confirm');
+      expect(bot.callsTo('answerCallbackQuery').at(-1).payload.show_alert).toBe(true);
+      await say(bot, '3'); // bukan langkah jumlah pemenang
+      expect(lastTo(bot, CREATOR).text).toMatch(/Gunakan tombol/);
+    });
+
+    it('rank palsu lewat callback tidak diterima', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_create');
+      await say(bot, 'Judul Tes');
+      await click(bot, 'daget_rank_hacker');
+      await click(bot, 'daget_rank_confirm');
+      expect(bot.callsTo('answerCallbackQuery').at(-1).payload.show_alert).toBe(true);
+    });
+
+    it('semua rank dipilih: label "Semua rank"', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_create');
+      await say(bot, 'Judul Tes');
+      await click(bot, 'daget_rank_all');
+      await click(bot, 'daget_rank_confirm');
+      expect(lastTo(bot, CREATOR).text).toMatch(/Semua rank/);
+    });
+
+    describe('input salah dijawab dengan pesan, langkah tidak maju', () => {
+      it.each([['ab'], ['x'.repeat(201)]])('judul %#: ditolak', async (title) => {
+        const bot = buildBot();
+        await click(bot, 'daget_create');
+        await say(bot, title);
+        expect(lastTo(bot, CREATOR).text).toMatch(/3–200 karakter/);
+        await say(bot, 'Judul Benar');
+        expect(lastTo(bot, CREATOR).text).toMatch(/Langkah 2 dari 4/);
+      });
+
+      it.each([['abc'], ['0'], ['101'], ['1.5'], ['-2'], ['1e2'], ['1000']])('jumlah pemenang %j: ditolak', async (n) => {
+        const bot = buildBot();
+        await click(bot, 'daget_create');
+        await say(bot, 'Judul Tes');
+        await click(bot, 'daget_rank_vip');
+        await click(bot, 'daget_rank_confirm');
+        await say(bot, n);
+        expect(lastTo(bot, CREATOR).text).toMatch(/angka 1–100/);
+        await say(bot, '100');
+        expect(lastTo(bot, CREATOR).text).toMatch(/Langkah 4 dari 4/);
+      });
+
+      it('petunjuk langkah 4 menyebut format dan WIB', async () => {
+        const bot = buildBot();
+        await toConfirm(bot);
+        const prompt = toChat(bot, CREATOR).find((c) => /Langkah 4 dari 4/.test(c.payload.text)).payload.text;
+        expect(prompt).toMatch(/DD\/MM\/YYYY HH:MM/);
+        expect(prompt).toMatch(/WIB/);
+      });
+
+      it.each([['besok'], ['31/02/2030 10:00'], ['25/12/2030']])('waktu %j: format tidak valid', async (t) => {
+        const bot = buildBot();
+        await click(bot, 'daget_create');
+        await say(bot, 'Judul Tes');
+        await click(bot, 'daget_rank_vip');
+        await click(bot, 'daget_rank_confirm');
+        await say(bot, '1');
+        await say(bot, t);
+        expect(lastTo(bot, CREATOR).text).toMatch(/Format waktu tidak valid/);
+      });
+
+      it('waktu di masa lalu / kurang dari 1 menit: ditolak', async () => {
+        const bot = buildBot();
+        await click(bot, 'daget_create');
+        await say(bot, 'Judul Tes');
+        await click(bot, 'daget_rank_vip');
+        await click(bot, 'daget_rank_confirm');
+        await say(bot, '1');
+        await say(bot, wib(new Date(Date.now() - 3600_000)));
+        expect(lastTo(bot, CREATOR).text).toMatch(/minimal 1 menit/);
+        await say(bot, wib(inFuture(30_000)));
+        expect(lastTo(bot, CREATOR).text).toMatch(/minimal 1 menit/);
+      });
+    });
+
+    it('peserta yang memenuhi syarat dihitung di layar konfirmasi', async () => {
+      await seedUser({ telegram_id: 201, username: 'a', rank: 'vip' });
+      await seedUser({ telegram_id: 202, username: 'b', rank: 'vip' });
+      await seedUser({ telegram_id: 203, username: 'c', rank: 'member' });
+      const bot = buildBot();
+      await toConfirm(bot);
+      expect(lastTo(bot, CREATOR).text).toMatch(/Peserta memenuhi syarat saat ini: 2 orang/);
+    });
+
+    it('klik ganda "Ya, Buat": hanya satu daget', async () => {
+      const bot = buildBot();
+      await toConfirm(bot);
+      await Promise.all([click(bot, 'daget_confirm_yes'), click(bot, 'daget_confirm_yes')]);
+      expect(await dagetan()).toHaveLength(1);
+      expect(toChat(bot, CHANNEL)).toHaveLength(1);
+    });
+
+    it('batal di konfirmasi / di langkah mana pun: tidak ada daget, teks berikutnya bukan input wizard', async () => {
+      const bot = buildBot();
+      await toConfirm(bot);
+      await click(bot, 'daget_confirm_no');
+      expect(await dagetan()).toHaveLength(0);
+      bot.resetCalls();
+      await say(bot, 'halo');
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+
+      await click(bot, 'daget_create');
+      await click(bot, 'daget_cancel');
+      await say(bot, 'Judul Tes');
+      expect(await dagetan()).toHaveLength(0);
+    });
+
+    it('konfirmasi tanpa sesi (tombol lama): diabaikan', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_confirm_yes');
+      expect(await dagetan()).toHaveLength(0);
+    });
+
+    it('waktu undian terlewat saat menunggu konfirmasi: ditolak, tidak dibuat', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const bot = buildBot();
+      await toConfirm(bot, { when: inFuture(5 * 60_000) });
+      vi.setSystemTime(new Date(Date.now() + 30 * 60_000));
+      await click(bot, 'daget_confirm_yes');
+      expect(lastTo(bot, CREATOR).text).toMatch(/sudah lewat/);
+      expect(await dagetan()).toHaveLength(0);
+    });
+
+    it('pengumuman channel gagal: daget tetap dibuat, pembuat diberi tahu', async () => {
+      const bot = buildBot({ responses: { sendMessage: (p) => {
+        if (same(p.chat_id, CHANNEL)) throw new Error('chat not found');
+        return { message_id: 1, date: 0, chat: { id: p.chat_id, type: 'private' }, text: p.text };
+      } } });
+      await toConfirm(bot);
+      await click(bot, 'daget_confirm_yes');
+      expect(await dagetan()).toHaveLength(1);
+      expect(lastTo(bot, CREATOR).text).toMatch(/gagal terkirim/);
+    });
+
+    it('teks di grup dari user yang sedang dalam wizard tidak dianggap input', async () => {
+      const bot = buildBot();
+      await click(bot, 'daget_create');
+      await say(bot, 'obrolan grup', CREATOR, { chatType: 'supergroup', chatId: -1001000000002 });
+      expect(bot.callsTo('sendMessage').filter((c) => /Langkah 2/.test(c.payload.text))).toHaveLength(0);
+    });
+
+    it('daget 60 hari ke depan: timer dipecah (tidak melebihi batas 32-bit, tidak langsung berjalan)', async () => {
+      const bot = buildBot();
+      await toConfirm(bot, { when: inFuture(60 * 24 * 3600_000) });
+      await click(bot, 'daget_confirm_yes');
+      expect(longTimers.length).toBeGreaterThan(0);
+      expect(Math.max(...longTimers)).toBeLessThanOrEqual(MAX_TIMEOUT);
+      const [row] = await dagetan();
+      expect(row.status).toBe('waiting');
+    });
+  });
+
+  describe('undian', () => {
+    const insertDaget = async ({ title = 'Pulsa', winners = 2, ranks = ['vip'], status = 'waiting', when = 'NOW() - INTERVAL 1 MINUTE' } = {}) => {
+      const [r] = await db.query(
+        `INSERT INTO dagetan (title, winner_count, ranks, draw_at, created_by, status) VALUES (?, ?, ?, ${when}, ?, ?)`,
+        [title, winners, JSON.stringify(ranks), CREATOR, status]
+      );
+      return r.insertId;
+    };
+    const statusOf = async (id) => (await dbGetDagetById(id)).status;
+
+    it('daget lewat waktu saat bot start diundi: pemenang dari peserta sah saja, pengumuman + DM', async () => {
+      for (let i = 0; i < 4; i++) await seedUser({ telegram_id: 300 + i, username: `v${i}`, rank: 'vip' });
+      await seedUser({ telegram_id: 310, username: 'biasa', rank: 'member' });
+      await seedUser({ telegram_id: 311, username: 'nonaktif', rank: 'vip' });
+      await db.query('UPDATE users SET is_active = 0 WHERE telegram_id = 311');
+      const id = await insertDaget({ winners: 2 });
+      const bot = buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      const w = await winnersOf(id);
+      expect(w).toHaveLength(2);
+      for (const x of w) {
+        expect([300, 301, 302, 303]).toContain(Number(x.telegram_id));
+      }
+      expect(new Set(w.map((x) => String(x.telegram_id))).size).toBe(2);
+      await vi.waitFor(() => expect(toChat(bot, CHANNEL)).toHaveLength(1));
+      expect(toChat(bot, CHANNEL)[0].payload.text).toMatch(/Pengumuman Pemenang/);
+      for (const x of w) {
+        await vi.waitFor(() => expect(lastTo(bot, x.telegram_id)?.text).toMatch(/kamu menang Daget/));
+        expect(lastTo(bot, x.telegram_id).text).toContain('@pengelola');
+      }
+      expect((await dbGetDagetById(id)).drawn_at).not.toBeNull();
+    });
+
+    it('peserta lebih sedikit dari jumlah pemenang: semua menang', async () => {
+      await seedUser({ telegram_id: 300, username: 'v0', rank: 'vip' });
+      const id = await insertDaget({ winners: 5 });
+      buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      expect(await winnersOf(id)).toHaveLength(1);
+    });
+
+    it('tanpa peserta: dibatalkan + pengumuman, tanpa pemenang', async () => {
+      const id = await insertDaget();
+      const bot = buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('cancelled'));
+      await vi.waitFor(() => expect(toChat(bot, CHANNEL)[0]?.payload.text).toMatch(/Dibatalkan/));
+      expect(await winnersOf(id)).toHaveLength(0);
+    });
+
+    it('hanya status waiting yang diproses (drawn/cancelled tidak diundi ulang)', async () => {
+      await seedUser({ telegram_id: 300, username: 'v0', rank: 'vip' });
+      const a = await insertDaget({ status: 'drawn' });
+      const b = await insertDaget({ status: 'cancelled' });
+      const bot = buildBot();
+      await new Promise((r) => realSetTimeout(r, 300));
+      expect(await winnersOf(a)).toHaveLength(0);
+      expect(await statusOf(b)).toBe('cancelled');
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+    });
+
+    it('daget di masa depan: dijadwalkan, belum diundi', async () => {
+      await seedUser({ telegram_id: 300, username: 'v0', rank: 'vip' });
+      const id = await insertDaget({ when: 'NOW() + INTERVAL 2 DAY' });
+      buildBot();
+      await vi.waitFor(() => expect(longTimers.length).toBeGreaterThan(0));
+      expect(await statusOf(id)).toBe('waiting');
+    });
+
+    it('dua pemicu bersamaan (dua instance bot): pemenang & pengumuman hanya sekali', async () => {
+      for (let i = 0; i < 6; i++) await seedUser({ telegram_id: 300 + i, username: `v${i}`, rank: 'vip' });
+      const id = await insertDaget({ winners: 2 });
+      const a = buildBot();
+      const b = buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      await new Promise((r) => realSetTimeout(r, 400));
+      expect(await winnersOf(id)).toHaveLength(2);
+      expect(toChat(a, CHANNEL).length + toChat(b, CHANNEL).length).toBe(1);
+    });
+
+    it('dbDrawDaget langsung: kedua kali false, tidak menggandakan pemenang', async () => {
+      const id = await insertDaget({ when: 'NOW() + INTERVAL 1 DAY' });
+      await seedUser({ telegram_id: 300, username: 'v0', rank: 'vip' });
+      const winners = [{ telegram_id: 300, username: 'v0' }];
+      const results = await Promise.all([dbDrawDaget(id, winners), dbDrawDaget(id, winners)]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect(await winnersOf(id)).toHaveLength(1);
+    });
+
+    it('judul & username berisi "_" di-escape pada pengumuman', async () => {
+      await seedUser({ telegram_id: 300, username: 'nama_user', rank: 'vip' });
+      const id = await insertDaget({ title: 'Hadiah_Besar', winners: 1 });
+      const bot = buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      await vi.waitFor(() => expect(toChat(bot, CHANNEL)).toHaveLength(1));
+      const t = toChat(bot, CHANNEL)[0].payload.text;
+      expect(t).toContain('Hadiah\\_Besar');
+      expect(t).toContain('@nama\\_user');
+    });
+
+    it('user tanpa username: tampil sebagai ID', async () => {
+      await seedUser({ telegram_id: 300, username: null, rank: 'vip' });
+      const id = await insertDaget({ winners: 1 });
+      const bot = buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      await vi.waitFor(() => expect(toChat(bot, CHANNEL)).toHaveLength(1));
+      expect(toChat(bot, CHANNEL)[0].payload.text).toContain('ID: 300');
+    });
+
+    it('DM ke pemenang gagal (bot diblokir) dan pengumuman channel gagal: undian tetap tercatat', async () => {
+      await seedUser({ telegram_id: 300, username: 'v0', rank: 'vip' });
+      const id = await insertDaget({ winners: 1 });
+      buildBot({ responses: { sendMessage: () => { throw new Error('Forbidden'); } } });
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      expect(await winnersOf(id)).toHaveLength(1);
+    });
+
+    it('tanpa ADMIN_USERNAME: pesan memakai kata "admin" (bukan akun yang tertanam di kode)', async () => {
+      delete process.env.ADMIN_USERNAME;
+      await seedUser({ telegram_id: 300, username: 'v0', rank: 'vip' });
+      const id = await insertDaget({ winners: 1 });
+      const bot = buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      await vi.waitFor(() => expect(lastTo(bot, 300)?.text).toMatch(/hubungi admin untuk|hubungi admin /));
+      expect(lastTo(bot, 300).text).not.toContain('@jzxty');
+    });
+
+    it('ranks rusak pada baris: tidak melempar, dibatalkan (tanpa peserta)', async () => {
+      const [r] = await db.query("INSERT INTO dagetan (title, winner_count, ranks, draw_at, status) VALUES ('X', 1, 'rusak', NOW() - INTERVAL 1 MINUTE, 'waiting')");
+      buildBot();
+      await vi.waitFor(async () => expect(await statusOf(r.insertId)).toBe('cancelled'));
+    });
+  });
+});
