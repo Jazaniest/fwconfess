@@ -69,19 +69,19 @@ describe('panel admin bot', () => {
   describe('akses', () => {
     it('teks dari non-admin tidak pernah diproses sebagai input admin', async () => {
       const bot = buildBot();
-      await click(bot, 'admin_rl_set_max', ADMIN);
+      await click(bot, 'admin_rl_set_hours', ADMIN);
       bot.resetCalls();
       await say(bot, '7', OTHER);
-      expect(await cfg('confession_max_per_window')).toBeUndefined();
+      expect(await cfg('confession_window_hours')).toBeUndefined();
     });
 
     it('/cancel membatalkan input', async () => {
       const bot = buildBot();
-      await click(bot, 'admin_rl_set_max');
+      await click(bot, 'admin_rl_set_hours');
       await say(bot, '/cancel');
       expect(last(bot)).toMatch(/Dibatalkan/);
       await say(bot, '5');
-      expect(await cfg('confession_max_per_window')).toBeUndefined();
+      expect(await cfg('confession_window_hours')).toBeUndefined();
     });
 
     it('state tak dikenal: teks diteruskan (tidak ditelan)', async () => {
@@ -95,17 +95,14 @@ describe('panel admin bot', () => {
   });
 
   describe('rate limit', () => {
-    it('set_max: simpan angka valid; tolak 0, 101, teks, desimal', async () => {
+    it('menu rate limit tidak lagi menawarkan "Maks per window" (tidak pernah dibaca kode)', async () => {
       const bot = buildBot();
-      await click(bot, 'admin_rl_set_max');
-      for (const bad of ['0', '101', 'abc', '2.5', '-1']) {
-        await say(bot, bad);
-        expect(last(bot)).toMatch(/antara 1 sampai 100/);
-      }
-      expect(await cfg('confession_max_per_window')).toBeUndefined();
-      await say(bot, '4');
-      expect(await cfg('confession_max_per_window')).toBe('4');
-      expect(last(bot)).toMatch(/diperbarui: 4x/);
+      await click(bot, 'admin_set_ratelimit');
+      const m = bot.callsTo('editMessageText')[0].payload;
+      const data = m.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+      expect(data).toEqual(['admin_rl_set_hours', 'admin_rl_set_msg_hit', 'admin_rl_set_msg_success', 'admin_rl_reset', 'admin_settings']);
+      expect(m.text).toMatch(/ditentukan oleh rank/);
+      expect(m.text).not.toMatch(/Maksimal menfess/);
     });
 
     it('set_hours: desimal valid, di luar 0.1-720 ditolak; DB & cache sinkron', async () => {
@@ -132,11 +129,11 @@ describe('panel admin bot', () => {
       expect(last(bot)).not.toMatch(/Gagal/);
     });
 
-    it('reset ke default menulis 4 kunci', async () => {
+    it('reset ke default menulis jam window & dua pesan', async () => {
       const bot = buildBot();
-      await Database.setConfig('confession_max_per_window', '9');
+      await Database.setConfig('confession_window_hours', '9');
       await click(bot, 'admin_rl_reset_confirm');
-      expect(await cfg('confession_max_per_window')).toBe('1');
+      expect(await cfg('confession_max_per_window')).toBeUndefined();
       expect(await cfg('confession_window_hours')).toBe('8');
       expect(await cfg('ratelimit_msg_hit')).toMatch(/\{count\}/);
     });

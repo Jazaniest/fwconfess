@@ -29,7 +29,7 @@ import {
 } from '../handlers/admin/admin-ban.js';
 import {
   handleAdminSettings, handleAdminSetRatelimit,
-  handleAdminRlSetMax, handleAdminRlSetHours, handleAdminRlSetMsgHit,
+  handleAdminRlSetHours, handleAdminRlSetMsgHit,
   handleAdminRlSetMsgSuccess, handleAdminRlReset, handleAdminRlResetConfirm,
   handleAdminRankSettings, handleAdminRankToggle, handleAdminRankLimits, handleAdminRankLimitEdit,
   handleAdminRankToggleOne, handleAdminRankSetLimit,
@@ -118,7 +118,6 @@ export default function adminPanel(bot, targetChannelId) {
 
   // Ratelimit
   bot.action('admin_set_ratelimit', adminMiddleware, handleAdminSetRatelimit);
-  bot.action('admin_rl_set_max', adminMiddleware, (ctx) => handleAdminRlSetMax(ctx, adminInputState));
   bot.action('admin_rl_set_hours', adminMiddleware, (ctx) => handleAdminRlSetHours(ctx, adminInputState));
   bot.action('admin_rl_set_msg_hit', adminMiddleware, (ctx) => handleAdminRlSetMsgHit(ctx, adminInputState));
   bot.action('admin_rl_set_msg_success', adminMiddleware, (ctx) => handleAdminRlSetMsgSuccess(ctx, adminInputState));

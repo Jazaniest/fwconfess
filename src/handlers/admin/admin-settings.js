@@ -109,28 +109,24 @@ export async function handleToggleFeature(ctx, featureName) {
 export async function handleAdminSetRatelimit(ctx) {
   try {
     const cfg = await Database.getConfigs([
-      'confession_max_per_window',
       'confession_window_hours',
       'ratelimit_msg_hit',
       'ratelimit_msg_success'
     ]);
 
-    const maxCount = cfg['confession_max_per_window'] || '1';
     const windowHours = cfg['confession_window_hours'] || '8';
 
     await ctx.editMessageText(
       `⏰ *Pengaturan Rate Limit Menfess*\n\n` +
       `📊 *Konfigurasi Saat Ini:*\n` +
-      `• Maksimal menfess: *${maxCount}x*\n` +
-      `• Per jangka waktu: *${windowHours} jam*\n\n` +
-      `_Artinya: 1 user bisa kirim ${maxCount} menfess setiap ${windowHours} jam._\n\n` +
+      `• Jangka waktu (window): *${windowHours} jam*\n\n` +
+      `_Jumlah menfess per window ditentukan oleh rank user (Pengaturan Rank > Atur Limit per Rank)._\n\n` +
       `Pilih yang ingin diubah:`,
       {
         parse_mode: 'Markdown',
         reply_markup: {
           inline_keyboard: [
             [
-              { text: `✏️ Ubah Maks (${maxCount}x)`, callback_data: 'admin_rl_set_max' },
               { text: `✏️ Ubah Jangka (${windowHours}j)`, callback_data: 'admin_rl_set_hours' }
             ],
             [
@@ -151,18 +147,6 @@ export async function handleAdminSetRatelimit(ctx) {
       reply_markup: { inline_keyboard: [[{ text: '🏠 Kembali', callback_data: 'admin_settings' }]] }
     });
   }
-}
-
-export async function handleAdminRlSetMax(ctx, adminInputState) {
-  await ctx.answerCbQuery();
-  adminInputState.set(ctx.from.id, { action: 'set_max' });
-  await ctx.editMessageText(
-    `✏️ *Ubah Maksimal Menfess*\n\nKirimkan angka baru untuk maksimal menfess per jangka waktu.\n\nContoh: \`3\` → user bisa kirim 3 menfess per window\n\n_Ketik /cancel untuk membatalkan_`,
-    {
-      parse_mode: 'Markdown',
-      reply_markup: { inline_keyboard: [[{ text: '❌ Batal', callback_data: 'admin_rl_cancel' }]] }
-    }
-  );
 }
 
 export async function handleAdminRlSetHours(ctx, adminInputState) {
@@ -203,7 +187,7 @@ export async function handleAdminRlSetMsgSuccess(ctx, adminInputState) {
 
 export async function handleAdminRlReset(ctx) {
   await ctx.editMessageText(
-    `🔄 *Reset Rate Limit ke Default?*\n\nIni akan mengatur ulang ke:\n• Maksimal: *1x*\n• Jangka waktu: *8 jam*\n\nYakin?`,
+    `🔄 *Reset Rate Limit ke Default?*\n\nIni akan mengatur ulang ke:\n• Jangka waktu: *8 jam*\n\nYakin?`,
     {
       parse_mode: 'Markdown',
       reply_markup: {
@@ -216,7 +200,6 @@ export async function handleAdminRlReset(ctx) {
 }
 
 export async function handleAdminRlResetConfirm(ctx) {
-  await Database.setConfig('confession_max_per_window', '1');
   await Database.setConfig('confession_window_hours', '8');
   await Database.setConfig('ratelimit_msg_hit',
     '⏰ Kamu sudah menfess {count}x dalam {hours} jam terakhir.\n\nCoba lagi setelah: *{next_time}*');

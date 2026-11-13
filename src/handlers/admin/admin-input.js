@@ -26,14 +26,6 @@ export async function handleAdminInputText(ctx, state, adminInputState) {
 
   switch (state.action) {
     // ── Rate limit ───────────────────────────────────────────────────────────
-    case 'set_max': {
-      const val = parseInt(text, 10);
-      if (!/^\d+$/.test(text) || val < 1 || val > 100) { await ctx.reply('❌ Masukkan angka antara 1 sampai 100.'); return true; }
-      await Database.setConfig('confession_max_per_window', String(val));
-      adminInputState.delete(userId);
-      await ctx.reply(`✅ Maksimal menfess diperbarui: ${val}x per window`, { reply_markup: back('🔙 Kembali ke Rate Limit', 'admin_set_ratelimit') });
-      return true;
-    }
     case 'set_hours': {
       const val = Number(text);
       if (!/^\d+(\.\d+)?$/.test(text) || val < 0.1 || val > 720) { await ctx.reply('❌ Masukkan angka jam antara 0.1 sampai 720.'); return true; }
