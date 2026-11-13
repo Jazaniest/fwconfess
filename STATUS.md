@@ -25,8 +25,8 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Rank (/rank, beli dengan koin) | src/commands/rank.js | DB, ekonomi | P2 | verified | 25 test di tests/features/rank.test.js (13 gagal di kode lama). Lihat "Verifikasi rank". Beli via Rupiah = webhook (payment.test.js) |
 | Tonton iklan (/tontoniklan) | src/commands/watchAd.js:13 | DB, API iklan eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada di schema.sql (hanya di migrations/001; applySchema tidak membaca migrations). SQL langsung di command (watchAd.js:43,74), menyalahi konvensi. `Markup` tidak dipakai |
 | Webhook iklan selesai | src/routes/adWebhook.js:8 | DB, API eksternal | P2 | broken | tabel `ad_view_tokens`, `ad_view_history` belum ada; kolom `users.free_menfess_balance` belum ada |
-| Leaderboard | src/commands/leaderboard.js:33,68 | DB | P2 | unverified | |
-| Cron reset mingguan | src/bot.js:129; src/jobs/weekly-reset.js | DB, Telegram | P2 | unverified | |
+| Leaderboard | src/commands/leaderboard.js; src/repositories/leaderboard.repo.js | DB | P2 | verified | 34 test di tests/features/leaderboard.test.js (14 gagal di kode lama). Lihat "Verifikasi leaderboard". Penayangan "Top Donatur" selalu kosong (donasi tidak dicatat, sesuai docs) |
+| Cron reset mingguan | src/bot.js; src/jobs/weekly-reset.js | DB, Telegram | P2 | verified (job) | `runWeeklyReset` dites langsung (badge + pengumuman, pergantian tahun). Penjadwalan cron di `startBot()` ('1 0 * * 1') belum dites |
 | Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
 | Daget (bagi-bagi koin) | src/handlers/daget.js:173-254 | DB, ekonomi | P2 | broken | tabel `dagetan`/`daget_winners` ada tapi kolom beda dengan kode (`title`, `ranks`, `created_by`, `drawn_at`, `telegram_id`, `username` belum ada; `message_id`, `creator_id`, `amount` NOT NULL tak diisi). Variabel `winnerCount`, `pool` tidak dipakai (lint:295) |
 | Donasi (/donasi) | src/handlers/donasi/donasi.js:55,60,65 | API/DB (Trakteer) | P3 | unverified | Terdaftar DUA kali: src/bot.js:53 dan server.js:111, handler dobel; `totalAmount`/`totalCount` tidak dipakai |
@@ -40,7 +40,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | `src/utils/keyboard.js` | src/utils/keyboard.js | - | P3 | dead | knip: file tidak dipakai |
 | `test.js` (root) | test.js | - | P3 | dead | knip: file tidak dipakai, bukan test vitest |
 | `src/commands/database.js` | src/commands/database.js | DB | P3 | unverified | Banyak export tak terpakai (`dbCreateDaget`, `dbGetDagetById`, dll.; knip 59 unused exports) |
-| Format teks (formatters) | src/utils/formatters.js:121 | murni logika | P3 | broken | lint error no-useless-escape `\[` (kosmetik) |
+| Format teks (formatters) | src/utils/formatters.js | murni logika | P3 | fixed | lint `no-useless-escape` diperbaiki (perilaku sama); `escLegacyMd` ditambah untuk parse_mode Markdown |
 | Start: blok kosong | src/commands/start.js:140 | - | P3 | fixed | `no-empty` diperbaiki (deleteMessage `.catch`) |
 
 ## Temuan lintas fitur
@@ -314,3 +314,20 @@ Belum / catatan:
 - `formatConfessionMessage` (formatters.js) tidak meng-escape `gender`/`origin` saat dikirim dengan parse_mode Markdown; origin berisi `_`/`*` bisa membuat kirim ke channel ditolak Telegram (tidak bisa dites dengan stub; lihat juga pertanyaan #6 menfess). Batas panjang kini 100, tapi karakter tidak dibatasi.
 - `pendingOriginEdit` hanya di memori (hilang saat restart) dan tidak kedaluwarsa.
 - Tombol "Menu Utama" (`back_to_main`) diuji di start.test.js, bukan di sini.
+
+## Verifikasi leaderboard (+ job reset mingguan)
+Test: `tests/features/leaderboard.test.js` (34 test; kode asli + MySQL test, hanya `Date` dipalsukan). Suite penuh: 20 file / 547 test lulus; lint 0 error.
+Bug yang diperbaiki:
+- **Pergantian tahun:** kunci minggu memakai `getWeek` + `getFullYear()`. 29-31 Des yang termasuk minggu 1 tahun berikutnya dicatat sebagai (minggu 1, tahun lama) -> bercampur dengan minggu 1 awal tahun lama, dan reset mingguan di awal Januari membaca baris yang salah. Kini `getWeekKey()` (leaderboard.repo.js) memakai `getWeekYear`; dipakai recordAction, /leaderboard, dan reset.
+- **Privasi:** papan & pengumuman pemenang menampilkan `@username` walau user menyembunyikan username (hide_username). Kini tampil "Anonim" (badge tetap diberikan).
+- **Markdown:** username berisi `_` merusak pesan; pengumuman pemenang yang gagal terkirim = pemenang tak diberi tahu padahal badge sudah dipasang. Kini di-escape (`escLegacyMd`).
+- **Refresh:** `message is not modified` (isi sama) memicu `answerCbQuery` kedua yang melempar; kini callback dijawab tepat sekali ("Sudah yang terbaru" / "Gagal").
+- **Seri:** `ORDER BY score DESC` tanpa pemutus -> urutan tak tentu; kini seri diurutkan siapa yang lebih dulu tercatat (`l.id`).
+- Duplikasi kode (query & teks papan di 3 tempat) dirapikan: `LeaderboardRepo.getTop/getWeekKey/displayName`.
+Catatan / terbuka:
+1. **Top Donatur selalu kosong:** donasi tidak dicatat ke `weekly_donations` (docs/01: dinonaktifkan karena tak ada user_id pasti). Bagian itu tetap tampil "Belum ada data". Sembunyikan atau implementasikan?
+2. docs/01 baris 20 menyebut top up koin masuk leaderboard, baris 62 menyebut tidak. Kode: tidak.
+3. Fitur dimatikan secara default (`feature_leaderboard_enabled`); reset mingguan tetap jalan walau fitur mati.
+4. Reset tidak idempoten: job dijalankan dua kali (mis. restart tepat setelah Senin 00:01) mengumumkan dua kali.
+5. Badge: satu per user (menang di dua kategori -> yang terakhir menimpa); tampil di grup hanya jika bot admin dengan hak ubah title.
+6. Cron di `startBot()` belum dites.

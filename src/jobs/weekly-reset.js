@@ -1,18 +1,9 @@
 import { db } from '../services/db.js';
-import { getWeek, subWeeks } from 'date-fns';
+import { subWeeks } from 'date-fns';
+import * as LeaderboardRepo from '../repositories/leaderboard.repo.js';
+import { escLegacyMd } from '../utils/formatters.js';
 
-async function getWinners(type, week, year, limit = 3) {
-  const [rows] = await db.query(
-    `SELECT l.user_id, u.username, l.score
-     FROM leaderboards l
-     JOIN users u ON l.user_id = u.telegram_id
-     WHERE l.type = ? AND l.week_of_year = ? AND l.year = ?
-     ORDER BY l.score DESC
-     LIMIT ?`,
-    [type, week, year, limit]
-  );
-  return rows;
-}
+const getWinners = (type, week, year) => LeaderboardRepo.getTop(type, week, year, 3);
 
 async function clearOldBadges() {
     // Hapus semua badge yang sudah kedaluwarsa
@@ -38,9 +29,7 @@ export async function runWeeklyReset(bot, groupId) {
   console.log('🏆 Memulai proses reset mingguan...');
 
   try {
-    const lastWeek = subWeeks(new Date(), 1);
-    const weekOfYear = getWeek(lastWeek, { weekStartsOn: 1 });
-    const year = lastWeek.getFullYear();
+    const { week: weekOfYear, year } = LeaderboardRepo.getWeekKey(subWeeks(new Date(), 1));
 
     await clearOldBadges();
 
@@ -58,7 +47,7 @@ export async function runWeeklyReset(bot, groupId) {
         const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
         for (const [index, winner] of confessWinners.entries()) {
             const rank = index + 1;
-            const name = winner.username ? `@${winner.username}` : `User (${String(winner.user_id).slice(-4)})`;
+            const name = escLegacyMd(LeaderboardRepo.displayName(winner));
             announcement += `${rank}. ${name} - *${winner.score}* menfess\n`;
             await assignBadge(winner.user_id, `Top Menfess #${rank}`, '📝', `Juara #${rank} Top Menfess Mingguan`, expires);
         }
@@ -71,7 +60,7 @@ export async function runWeeklyReset(bot, groupId) {
         const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
         for (const [index, winner] of hitWinners.entries()) {
             const rank = index + 1;
-            const name = winner.username ? `@${winner.username}` : `User (${String(winner.user_id).slice(-4)})`;
+            const name = escLegacyMd(LeaderboardRepo.displayName(winner));
             announcement += `${rank}. ${name} - *${winner.score}* kali di-hit\n`;
             await assignBadge(winner.user_id, `Top Populer #${rank}`, '🔥', `Juara #${rank} Top Populer Mingguan`, expires);
         }
@@ -84,7 +73,7 @@ export async function runWeeklyReset(bot, groupId) {
         const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
         for (const [index, winner] of donationWinners.entries()) {
             const rank = index + 1;
-            const name = winner.username ? `@${winner.username}` : `User (${String(winner.user_id).slice(-4)})`;
+            const name = escLegacyMd(LeaderboardRepo.displayName(winner));
             announcement += `${rank}. ${name} - *Rp ${winner.score.toLocaleString('id-ID')}*\n`;
             await assignBadge(winner.user_id, `Top Donatur #${rank}`, '❤️', `Juara #${rank} Top Donatur Mingguan`, expires);
         }

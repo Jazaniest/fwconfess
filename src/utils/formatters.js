@@ -118,10 +118,18 @@ export function formatMySqlDateTime(date) {
 export function escMd(text) {
   if (!text) return '';
   return String(text)
-    .replace(/([_*\[\]()~`>#+=|{}.!-])/g, '\\$1');
+    .replace(/([_*[\]()~`>#+=|{}.!-])/g, '\\$1');
 }
 
 /** Label rank untuk ditampilkan */
 export function ranksLabel(ranks) {
   return ranks.length === ALL_RANKS.length ? 'Semua rank' : ranks.join(', ');
+}
+
+/**
+ * Escape untuk parse_mode 'Markdown' (legacy): hanya _ * ` [ yang perlu di-escape.
+ * (escMd di atas bergaya MarkdownV2.)
+ */
+export function escLegacyMd(text) {
+  return String(text ?? '').replace(/([_*`[])/g, '\\$1');
 }

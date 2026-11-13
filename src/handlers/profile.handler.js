@@ -5,6 +5,7 @@ import { Markup } from 'telegraf';
 import * as UserRepo from '../repositories/user.repo.js';
 import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
+import { escLegacyMd as mdEscape } from '../utils/formatters.js';
 
 const pendingOriginEdit = new Map();
 
@@ -15,10 +16,7 @@ export const MAX_ORIGIN_LENGTH = 100;
 
 const NOT_REGISTERED = '❌ Kamu belum terdaftar. Ketik /register untuk mendaftar.';
 
-/** Escape karakter khusus Markdown (legacy) pada teks dari user / admin. */
-export function mdEscape(text) {
-  return String(text ?? '').replace(/([_*`[])/g, '\\$1');
-}
+export { mdEscape };
 
 /** Balas "belum terdaftar" dan kembalikan null jika user tidak ada di DB. */
 async function requireRegistered(ctx) {

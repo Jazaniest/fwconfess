@@ -1,20 +1,7 @@
 import { Markup } from 'telegraf';
-import { db } from '../services/db.js';
-import { getWeek } from 'date-fns';
 import { configService } from '../services/config.service.js';
-
-async function getLeaderboardData(type, week, year, limit = 5) {
-  const [rows] = await db.query(
-    `SELECT l.user_id, u.username, l.score
-     FROM leaderboards l
-     JOIN users u ON l.user_id = u.telegram_id
-     WHERE l.type = ? AND l.week_of_year = ? AND l.year = ?
-     ORDER BY l.score DESC
-     LIMIT ?`,
-    [type, week, year, limit]
-  );
-  return rows;
-}
+import * as LeaderboardRepo from '../repositories/leaderboard.repo.js';
+import { escLegacyMd } from '../utils/formatters.js';
 
 function formatLeaderboard(title, icon, data) {
   let text = `${icon} *${title}*\n`;
@@ -23,41 +10,42 @@ function formatLeaderboard(title, icon, data) {
     return text;
   }
   data.forEach((item, index) => {
-    const name = item.username ? `@${item.username}` : `User (${String(item.user_id).slice(-4)})`;
+    const name = escLegacyMd(LeaderboardRepo.displayName(item));
     text += `${index + 1}. ${name} - *${item.score}* poin\n`;
   });
   return text;
 }
 
+async function buildLeaderboardText(now = new Date()) {
+  const { week, year } = LeaderboardRepo.getWeekKey(now);
+  const [confessData, hitData, donationData] = await Promise.all([
+    LeaderboardRepo.getTop('weekly_confessions', week, year),
+    LeaderboardRepo.getTop('weekly_hitme_received', week, year),
+    LeaderboardRepo.getTop('weekly_donations', week, year),
+  ]);
+
+  let fullText = `🏆 *Papan Peringkat Mingguan*\n\n`;
+  fullText += formatLeaderboard('Top Pengirim Menfess', '📝', confessData);
+  fullText += '\n';
+  fullText += formatLeaderboard('Top Populer (Paling Sering di-Hit)', '🔥', hitData);
+  fullText += '\n';
+  fullText += formatLeaderboard('Top Donatur', '❤️', donationData);
+  fullText += `\n_Peringkat direset setiap hari Senin._`;
+  return fullText;
+}
+
+const refreshKeyboard = () =>
+  Markup.inlineKeyboard([[Markup.button.callback('🔄 Refresh', 'leaderboard_refresh')]]).reply_markup;
+
 export default function leaderboardCommand(bot) {
   bot.command('leaderboard', async (ctx) => {
     if (!configService.isFeatureEnabled('leaderboard')) {
-        return ctx.reply('ℹ️ Fitur papan peringkat sedang tidak aktif saat ini.');
+      return ctx.reply('ℹ️ Fitur papan peringkat sedang tidak aktif saat ini.');
     }
     try {
-      const now = new Date();
-      const weekOfYear = getWeek(now, { weekStartsOn: 1 });
-      const year = now.getFullYear();
-
-      const [confessData, hitData, donationData] = await Promise.all([
-        getLeaderboardData('weekly_confessions', weekOfYear, year),
-        getLeaderboardData('weekly_hitme_received', weekOfYear, year),
-        getLeaderboardData('weekly_donations', weekOfYear, year),
-      ]);
-
-      let fullText = `🏆 *Papan Peringkat Mingguan*\n\n`;
-      fullText += formatLeaderboard('Top Pengirim Menfess', '📝', confessData);
-      fullText += '\n';
-      fullText += formatLeaderboard('Top Populer (Paling Sering di-Hit)', '🔥', hitData);
-      fullText += '\n';
-      fullText += formatLeaderboard('Top Donatur', '❤️', donationData);
-      fullText += `\n_Peringkat direset setiap hari Senin._`;
-
-      await ctx.reply(fullText, {
+      await ctx.reply(await buildLeaderboardText(), {
         parse_mode: 'Markdown',
-        reply_markup: Markup.inlineKeyboard([
-          [Markup.button.callback('🔄 Refresh', 'leaderboard_refresh')]
-        ]).reply_markup
+        reply_markup: refreshKeyboard(),
       });
     } catch (error) {
       console.error('❌ Error fetching leaderboard:', error);
@@ -67,38 +55,24 @@ export default function leaderboardCommand(bot) {
 
   bot.action('leaderboard_refresh', async (ctx) => {
     if (!configService.isFeatureEnabled('leaderboard')) {
-        await ctx.answerCbQuery('ℹ️ Fitur papan peringkat sedang tidak aktif.', { show_alert: true });
-        return;
+      await ctx.answerCbQuery('ℹ️ Fitur papan peringkat sedang tidak aktif.', { show_alert: true });
+      return;
     }
+    // Jawab callback tepat sekali, setelah hasil edit diketahui.
+    let answer = '🔄 Diperbarui';
     try {
-      await ctx.answerCbQuery('🔄 Memperbarui...');
-      const now = new Date();
-      const weekOfYear = getWeek(now, { weekStartsOn: 1 });
-      const year = now.getFullYear();
-
-      const [confessData, hitData, donationData] = await Promise.all([
-        getLeaderboardData('weekly_confessions', weekOfYear, year),
-        getLeaderboardData('weekly_hitme_received', weekOfYear, year),
-        getLeaderboardData('weekly_donations', weekOfYear, year),
-      ]);
-
-      let fullText = `🏆 *Papan Peringkat Mingguan*\n\n`;
-      fullText += formatLeaderboard('Top Pengirim Menfess', '📝', confessData);
-      fullText += '\n';
-      fullText += formatLeaderboard('Top Populer (Paling Sering di-Hit)', '🔥', hitData);
-      fullText += '\n';
-      fullText += formatLeaderboard('Top Donatur', '❤️', donationData);
-      fullText += `\n_Peringkat direset setiap hari Senin._`;
-
-      await ctx.editMessageText(fullText, {
+      await ctx.editMessageText(await buildLeaderboardText(), {
         parse_mode: 'Markdown',
-        reply_markup: Markup.inlineKeyboard([
-          [Markup.button.callback('🔄 Refresh', 'leaderboard_refresh')]
-        ]).reply_markup
+        reply_markup: refreshKeyboard(),
       });
     } catch (error) {
-      console.error('❌ Error refreshing leaderboard:', error);
-      await ctx.answerCbQuery('❌ Gagal memperbarui.');
+      if (/message is not modified/i.test(error?.description || error?.message || '')) {
+        answer = '✅ Sudah yang terbaru';
+      } else {
+        console.error('❌ Error refreshing leaderboard:', error);
+        answer = '❌ Gagal memperbarui.';
+      }
     }
+    await ctx.answerCbQuery(answer).catch(() => {});
   });
 }
