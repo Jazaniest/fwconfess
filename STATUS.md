@@ -36,7 +36,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Admin: toggle referral | src/commands/admin.js:162 | config | P3 | verified | Tombol `admin_ref_toggle_feature` & `admin_ad_toggle_feature` kini berfungsi (import `configService`). Tercakup di start.test.js |
 | Referral rewards | src/services/referral.service.js | DB | P2 | verified (sebagian) | Reward cair saat pembelian rank pertama, via webhook Rupiah ATAU koin (`triggerReferralReward` kini di referral.service.js), bukan saat daftar. Service 5/5 test; trigger dites di rank.test.js & payment.test.js. Belum: reward multi-level/co-founder lewat trigger. Tabel `referral_rewards`, `referral_payouts` & kolom `users.referrer_id`, `is_cofounder` perlu ada di produksi |
 | Panel admin web (login, user, confession, report, chat, donasi, statistik, settings, suspend/activate) | src/routes/admin.js:54-208 | DB, EJS, bcrypt, session | P3 | partial | halaman user/statistik ikut terdampak kolom `users.confession_count` dan tabel `dagetan` (kolom `status` ada, aman). `ejs` dilaporkan knip tidak terpakai langsung (dipakai via view engine) |
-| Middleware admin/ban/membership/private-chat | src/middleware/*.js | DB | P2 | unverified | |
+| Middleware admin/ban/membership/private-chat | src/middleware/*.js | DB | P2 | verified | admin-auth, private-chat-only, membership: 30 test di tests/features/middleware.test.js; ban di confess.test.js; maintenance/badge/isAdmin di bot-router.test.js. Lihat "Verifikasi middleware" |
 | `src/utils/keyboard.js` | src/utils/keyboard.js | - | P3 | dead | knip: file tidak dipakai |
 | `test.js` (root) | test.js | - | P3 | dead | knip: file tidak dipakai, bukan test vitest |
 | `src/commands/database.js` | src/commands/database.js | DB | P3 | unverified | Banyak export tak terpakai (`dbCreateDaget`, `dbGetDagetById`, dll.; knip 59 unused exports) |
@@ -517,3 +517,16 @@ Terbuka:
 3. Mode webhook: `createWebhook` memanggil `setWebhook` sebelum server mendengarkan; tidak memakai `secret_token` Telegram (hanya path rahasia).
 4. `.env.example` tidak ada; variabel baru/opsional: `TRUST_PROXY`, `BROADCAST_DELAY_MS`, `AD_*`, `ADMIN_PASSWORD_HASH`, `APP_URL`.
 5. Logout via GET (rentan CSRF logout, dampak rendah).
+
+## Verifikasi middleware
+Test: `tests/features/middleware.test.js` (30 test: `privateChatOnly`, `adminMiddleware`, `checkMembership`, tampilan join). Middleware lain sudah dites sebelumnya: ban (confess.test.js), maintenance + badge + `isAdmin` (bot-router.test.js). Suite penuh: 34 file / 993 test lulus; lint 0 error.
+Perubahan:
+- **`checkMembership`:** satu `getChatMember` yang gagal (mis. bot bukan admin channel, chat tidak ditemukan, 429, timeout) membuat KEDUA chat dianggap "belum bergabung" (satu try/catch) dan user dituduh belum bergabung walau sudah. Kini channel dan grup diperiksa terpisah; hasil memuat `error` (pengecekan gagal). Tetap fail closed (tidak ada yang lolos), tetapi pesan netral: "Bot belum bisa memastikan keanggotaan kamu saat ini" + kedua tautan. "user not found" dari Telegram = bukan anggota (bukan error).
+- **Tautan join tertanam di kode** (`t.me/fwb_confess`, `t.me/fwb_confesschat`): kini dapat diatur lewat env `CHANNEL_URL` / `GROUP_URL` (mis. tautan undangan channel privat); bawaan tetap tautan lama. Tombol "Cek Lagi" pada `check_membership` tadinya mengganti pesan sehingga tautan join hilang; kini pesan yang sama (`buildJoinRequirement`) ditampilkan ulang.
+- **`adminMiddleware`:** memanggil `answerCbQuery` tanpa memeriksa jenis update -> error bila dipakai pada perintah; `ctx.from.id` melempar untuk update tanpa pengirim. Kini perintah dibalas pesan biasa, update tanpa pengirim ditolak diam-diam, kegagalan membalas tidak menjadi error.
+- **`privateChatOnly`:** gagal membalas di grup (bot dibisukan/dikeluarkan) atau update tanpa chat (inline query) menjadi error handler; kini ditangkap/diabaikan.
+Terbuka:
+1. Tidak ada cache keanggotaan: tiap perintah/tombol terproteksi memanggil `getChatMember` dua kali (rentan batas laju Telegram pada lonjakan).
+2. `src/utils/keyboard.js` (dead) masih memuat tautan channel/grup tertanam.
+3. Keanggotaan hanya diperiksa pada /start, /menfess, dan edit profil; fitur lain (hit me, show me, daget, rank, top up) tidak mewajibkan keanggotaan.
+4. Urutan middleware global (`maintenance -> ban -> badge`) tidak mengecek keanggotaan; pengecekan dilakukan per perintah.

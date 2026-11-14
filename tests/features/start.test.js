@@ -114,7 +114,9 @@ describe('fitur /start & menu', () => {
     it('API Telegram error saat cek (bot bukan admin channel, dll.): fail closed -> diminta join', async () => {
       const bot = buildBot({ [CHANNEL]: new Error('Bad Request: chat not found') });
       await start(bot);
-      expect(texts(bot)[0]).toMatch(/harus bergabung/);
+      // Tetap fail closed (tanpa menu), tetapi pesannya tidak menuduh user "belum bergabung".
+      expect(texts(bot)[0]).toMatch(/belum bisa memastikan keanggotaan/);
+      expect(texts(bot).join()).not.toMatch(/Halo/);
     });
 
     it('/start di grup: ditolak, tidak membuka menu', async () => {
@@ -169,7 +171,7 @@ describe('fitur /start & menu', () => {
     it('masih belum bergabung: pesan diedit, tanpa menu', async () => {
       const bot = buildBot({ [CHANNEL]: 'left' });
       await click(bot, 'check_membership');
-      expect(bot.callsTo('editMessageText')[0].payload.text).toMatch(/belum bergabung/);
+      expect(bot.callsTo('editMessageText')[0].payload.text).toMatch(/Belum bergabung/);
       expect(texts(bot)).toHaveLength(0);
     });
 

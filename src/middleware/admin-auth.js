@@ -16,12 +16,17 @@ export function isAdmin(userId) {
 /**
  * Middleware Telegraf untuk proteksi handler admin.
  * Gunakan di bot.action() dan handler lain yang hanya boleh diakses admin.
+ * Update tanpa pengirim juga ditolak; penolakan di luar callback dibalas sebagai pesan biasa.
  */
 export async function adminMiddleware(ctx, next) {
-  const userId = ctx.from.id;
-
-  if (!isAdmin(userId)) {
-    await ctx.answerCbQuery('❌ Akses ditolak! Hanya admin yang bisa mengakses fitur ini.');
+  if (!isAdmin(ctx.from?.id)) {
+    const message = '❌ Akses ditolak! Hanya admin yang bisa mengakses fitur ini.';
+    try {
+      if (ctx.callbackQuery) await ctx.answerCbQuery(message);
+      else if (ctx.chat) await ctx.reply(message);
+    } catch (error) {
+      console.warn('⚠️ adminMiddleware gagal membalas:', error?.message);
+    }
     return;
   }
 

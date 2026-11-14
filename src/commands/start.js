@@ -1,6 +1,6 @@
 import { Markup } from 'telegraf';
 import adminPanel from './admin.js';
-import { checkMembership, showJoinRequirement } from '../middleware/membership.js';
+import { checkMembership, showJoinRequirement, buildJoinRequirement } from '../middleware/membership.js';
 import { showMainMenu, showMyConfessions } from '../handlers/start.handler.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
 
@@ -109,7 +109,9 @@ export default function startCommand(bot) {
     await ctx.answerCbQuery('Mengecek keanggotaan...');
     const membershipStatus = await checkMembership(ctx, ctx.from.id);
     if (!membershipStatus.isChannelMember || !membershipStatus.isGroupMember) {
-      return ctx.editMessageText('❌ Anda masih belum bergabung.', Markup.inlineKeyboard([[Markup.button.callback('🔄 Cek Lagi', 'check_membership')]])).catch(() => {});
+      // Tampilkan lagi tautan bergabung (sebelumnya hanya tombol "Cek Lagi" sehingga tautan hilang dari pesan).
+      const { message, keyboard } = buildJoinRequirement(membershipStatus);
+      return ctx.editMessageText(message, keyboard).catch(() => {});
     }
     await ctx.editMessageText('✅ Keanggotaan berhasil diverifikasi!').catch(() => {});
     // Error di timer tidak boleh jadi unhandled rejection (proses Node bisa mati)
