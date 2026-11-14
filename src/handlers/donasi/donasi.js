@@ -17,8 +17,9 @@ export default function donasiCommand(bot, trakteerUrl = 'https://trakteer.id/jz
 
     /** Teks + keyboard halaman donasi (dipakai /donasi, tombol menu, dan Refresh). */
     async function buildDonasiView() {
-        const [topDonators, recent] = await Promise.all([
+        const [topDonators, anonymous, recent] = await Promise.all([
             Database.getTopDonators(5),
+            Database.getAnonymousDonationStats(),
             Database.getRecentDonations(3),
         ]);
 
@@ -33,6 +34,11 @@ export default function donasiCommand(bot, trakteerUrl = 'https://trakteer.id/jz
                 text += `${i + 1}. *${escLegacyMd(d.supporter_name)}* — ${formatRupiah(d.total)} (${d.donation_count}x)\n`;
             });
             text += '\n';
+        }
+
+        // Donasi tanpa nama tidak diranking (semuanya akan tergabung menjadi satu "Anonim" palsu), tetapi tetap terhitung.
+        if (anonymous.donation_count > 0) {
+            text += `🕶️ Donasi anonim: ${anonymous.donation_count}x — ${formatRupiah(anonymous.total)}\n\n`;
         }
 
         if (recent.length > 0) {

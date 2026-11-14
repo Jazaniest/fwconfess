@@ -102,18 +102,41 @@ export async function getTotalDonations() {
   return total;
 }
 
+// Nama yang berarti "tidak menyebut nama": tidak diranking di Top Donator (docs/01: leaderboard donatur
+// hanya "jika nama diberikan"). 'Anonim' adalah nama bawaan webhook saat Trakteer tidak mengirim nama.
+const ANONYMOUS_DONOR_NAMES = ['anonim', 'anonymous'];
+const NAMED_DONOR_SQL =
+  `NULLIF(TRIM(\`supporter_name\`), '') IS NOT NULL AND LOWER(TRIM(\`supporter_name\`)) NOT IN (${ANONYMOUS_DONOR_NAMES.map(() => '?').join(', ')})`;
+
+/**
+ * Top donatur bernama, digabung per nama (spasi tepi diabaikan; huruf besar/kecil sama karena collation).
+ * Donatur anonim tidak diranking (lihat getAnonymousDonationStats). Dua orang bernama sama tetap dianggap satu:
+ * donasi tidak terhubung ke akun, jadi tidak bisa dibedakan.
+ */
 export async function getTopDonators(limit = 5) {
   const [rows] = await db.query(
-    `SELECT \`supporter_name\`,
+    `SELECT TRIM(\`supporter_name\`) AS supporter_name,
             SUM(\`total_amount\`) AS total,
             COUNT(\`id\`)         AS donation_count
     FROM \`donations\`
-    GROUP BY \`supporter_name\`
+    WHERE ${NAMED_DONOR_SQL}
+    GROUP BY TRIM(\`supporter_name\`)
     ORDER BY total DESC
     LIMIT ?`,
-    [limit]
+    [...ANONYMOUS_DONOR_NAMES, limit]
   );
   return rows;
+}
+
+/** Ringkasan donasi tanpa nama: { donation_count, total } (0 bila tidak ada). */
+export async function getAnonymousDonationStats() {
+  const [[row]] = await db.query(
+    `SELECT COUNT(\`id\`) AS donation_count, COALESCE(SUM(\`total_amount\`), 0) AS total
+     FROM \`donations\`
+     WHERE NOT (${NAMED_DONOR_SQL})`,
+    ANONYMOUS_DONOR_NAMES
+  );
+  return { donation_count: Number(row.donation_count), total: Number(row.total) };
 }
 
 export async function getRecentDonations(limit = 5) {

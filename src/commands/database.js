@@ -74,5 +74,6 @@ export class Database {
   static saveDonation       = ConfigRepo.saveDonation;
   static getTotalDonations  = ConfigRepo.getTotalDonations;
   static getTopDonators     = ConfigRepo.getTopDonators;
+  static getAnonymousDonationStats = ConfigRepo.getAnonymousDonationStats;
   static getRecentDonations = ConfigRepo.getRecentDonations;
 }

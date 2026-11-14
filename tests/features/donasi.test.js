@@ -82,6 +82,67 @@ describe('fitur donasi', () => {
       expect(t).toMatch(/3\. \*Dodi\*/);
     });
 
+    describe('donatur anonim (A9)', () => {
+      it('tidak diranking di Top Donator walau totalnya terbesar; tampil sebagai ringkasan terpisah', async () => {
+        await addDonation('Anonim', 20000);
+        await addDonation('Anonim', 30000);
+        await addDonation('Anonim', 40000);
+        await addDonation('Budi', 10000);
+        const bot = buildBot();
+        await sendUpdate(bot, command('donasi'));
+        const top = lastSent(bot).text.split('Donasi Terbaru')[0];
+        expect(top).toMatch(/1\. \*Budi\* — .*10\.000 \(1x\)/);
+        expect(top).not.toMatch(/\*Anonim\* — /);
+        expect(top).toMatch(/Donasi anonim: 3x — .*90\.000/);
+      });
+
+      it('semua donatur anonim: tanpa bagian Top Donator, ringkasan anonim tetap ada', async () => {
+        await addDonation('Anonim', 5000);
+        const bot = buildBot();
+        await sendUpdate(bot, command('donasi'));
+        const t = lastSent(bot).text;
+        expect(t).not.toMatch(/Top Donator/);
+        expect(t).toMatch(/Donasi anonim: 1x/);
+      });
+
+      it.each([['anonim'], ['ANONIM'], ['  Anonim  '], ['Anonymous'], ['   '], ['']])('nama %j dianggap anonim', async (name) => {
+        await addDonation(name, 7000);
+        expect(await Database.getTopDonators(5)).toEqual([]);
+        expect(await Database.getAnonymousDonationStats()).toEqual({ donation_count: 1, total: 7000 });
+      });
+
+      it('nama yang hanya mirip ("Anonimus", "Anonim Sari") tetap donatur bernama', async () => {
+        await addDonation('Anonimus', 1000);
+        await addDonation('Anonim Sari', 2000);
+        expect((await Database.getTopDonators(5)).map((d) => d.supporter_name)).toEqual(['Anonim Sari', 'Anonimus']);
+        expect((await Database.getAnonymousDonationStats()).donation_count).toBe(0);
+      });
+
+      it('nama yang sama dengan spasi tepi / beda huruf besar digabung menjadi satu', async () => {
+        await addDonation('Budi', 1000);
+        await addDonation(' Budi ', 2000);
+        await addDonation('budi', 3000);
+        const top = await Database.getTopDonators(5);
+        expect(top).toHaveLength(1);
+        expect(top[0].supporter_name).toBe('Budi');
+        expect(top[0].donation_count).toBe(3);
+        expect(Number(top[0].total)).toBe(6000);
+      });
+
+      it('tanpa donasi: statistik anonim nol', async () => {
+        expect(await Database.getAnonymousDonationStats()).toEqual({ donation_count: 0, total: 0 });
+      });
+
+      it('donasi anonim tetap muncul di Donasi Terbaru dan di total keseluruhan', async () => {
+        await addDonation('Anonim', 12000);
+        await addDonation('Budi', 3000, { at: '2020-01-01 00:00:00' });
+        const bot = buildBot();
+        await sendUpdate(bot, command('donasi'));
+        expect(lastSent(bot).text.split('Donasi Terbaru')[1]).toMatch(/\*Anonim\*/);
+        expect(Number(await Database.getTotalDonations())).toBe(15000);
+      });
+    });
+
     it('hanya 5 top donator dan 3 donasi terbaru', async () => {
       for (let i = 1; i <= 7; i++) await addDonation(`D${i}`, i * 1000, { at: `2025-01-0${i} 10:00:00` });
       const bot = buildBot();

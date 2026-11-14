@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **41 file / 1198 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **41 file / 1210 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -17,7 +17,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A6 | ~~Pembersihan kode mati~~ **SELESAI**: 6 file dihapus (`src/utils/keyboard.js`, `test.js`, view `broadcast`/`broadcast-history`/`blacklist`/`logs`), 14 fungsi lama `chat.repo.js`, 32 alias `Database.*` tak terpakai, dan 9 fungsi repo tak terpakai. Lihat "Pembersihan kode mati (A6)". | - | Selesai |
 | A7 | ~~Rank buatan admin di formatter~~ **SELESAI (kode)**: kolom `rank_confession_limits.emoji`, tombol "Ubah Emoji" di panel, cache di formatter, fallback 🏅; label rank sudah memakai nama apa adanya. Menonaktifkan rank tidak memindahkan pemegangnya (keputusan, dites). Lihat "Emoji rank buatan admin (A7)". | Kolom `emoji` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
 | A8 | ~~Daget: batal + hadiah~~ **SELESAI**: admin bisa membatalkan daget aktif (konfirmasi, diumumkan ke channel); kolom `dagetan.prize` + langkah hadiah di wizard (5 langkah). "Ubah" sengaja tidak dibuat (batal + buat ulang). Lihat "Daget: batal + hadiah (A8)". | Kolom `prize` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
-| A9 | Donasi: "Top Donator" digabung per nama (semua donatur tanpa nama menjadi satu "Anonim"); donasi tidak dikaitkan ke akun | Sesuai docs, tetapi kurang akurat. | Rendah |
+| A9 | ~~Donasi: agregasi donatur~~ **SELESAI**: donatur anonim tidak lagi diranking di Top Donator (ringkasan terpisah "Donasi anonim"), nama digabung tanpa peduli spasi tepi/huruf besar. Donasi sengaja TIDAK dikaitkan ke akun (ID dari teks Trakteer bisa dipalsukan). Lihat "Donasi: agregasi donatur (A9)". | Tanpa perubahan skema; cukup restart bot. | **Restart bot** |
 | A10 | Cache keanggotaan channel/grup (`getChatMember` dipanggil 2x per aksi terproteksi) | Rentan batas laju Telegram saat ramai. | Rendah |
 | A11 | Kemungkinan balapan: dua chat aktif untuk satu pemilik menfess (Hit Me bersamaan); Telegraf `handlerTimeout` 90 dtk untuk handler lambat selain broadcast | Jarang, belum terbukti. | Rendah |
 
@@ -526,8 +526,8 @@ Bug yang diperbaiki:
 - **Refresh:** kode menu disalin dua kali; kini satu `buildDonasiView`; callback dijawab satu kali ("message is not modified" tidak lagi melempar). Query `totalAmount`/`totalCount` yang tidak dipakai dibuang.
 **DIPUTUSKAN pemilik (price = TOTAL pembayaran):** `saveDonation` kini `total_amount = price` (sebelumnya `quantity x price`, menggelembungkan donasi > 1 unit di menu, notifikasi, total, dan statistik admin). Alur rank/top up sudah benar. `views/donations.ejs` fallback ikut diperbaiki. **DATA PRODUKSI: baris `donations` lama dengan `quantity > 1` tersimpan dengan `total_amount` terlalu besar.** Perbaikan (jalankan manual setelah cek, tidak dijalankan otomatis): `UPDATE donations SET total_amount = price WHERE quantity > 1;` (`price` pada baris lama = nilai `price` webhook, yakni total).
 Terbuka lainnya:
-1. "Top Donator" digabung per `supporter_name`: semua donatur tanpa nama tergabung menjadi satu "Anonim"; dua orang yang memakai nama sama dianggap satu.
-2. Donasi tidak dikaitkan ke akun Telegram (`user_id` selalu NULL), jadi tidak masuk leaderboard donatur (sesuai docs/01).
+1. ~~"Top Donator" digabung per nama; anonim jadi satu~~ diperbaiki di A9 (anonim tidak diranking). Dua orang bernama sama tetap dianggap satu (donasi tidak terhubung ke akun).
+2. Donasi tidak dikaitkan ke akun Telegram (`user_id` selalu NULL), jadi tidak masuk leaderboard mingguan (sesuai docs/01); sengaja, lihat A9.
 3. Notifikasi donasi bergantung pada `ADMIN_ID` dan `TARGET_CHANNEL_ID`; tidak ada antrean ulang bila Telegram sedang gagal.
 
 ## Verifikasi bootstrap server
@@ -685,3 +685,11 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **Test**: `tests/features/rank-emoji.test.js` (37 test: formatter, validasi, repo, cache, load saat start termasuk DB gagal, alur panel, bukan admin, hapus rank, keputusan rank nonaktif). `admin-rank-crud.test.js` disesuaikan (tombol baru).
 - **Diterapkan pada DB asli (2026-11-14)**: backup `backup_sebelum_emoji_20261114_1841.sql` (32 tabel, di-gitignore) -> `npm run db:sync` (1 tindakan: `ADD COLUMN emoji VARCHAR(16) NULL`) -> `npm run db:check` kosong. Baris sama sebelum/sesudah (32 tabel, 88 baris). Restart bot agar emoji dimuat.
 - **Catatan**: satu kali `schema-sync.test.js > setelah terapkan, kode bisa menulis hal yang sebelumnya gagal` gagal pada satu run mode sync, lalu lulus 3x berturut-turut (sendiri dan di suite penuh). Penyebab belum diketahui; bila muncul lagi, selidiki (DB sementara `menfess_bot_sync_test`).
+
+## Donasi: agregasi donatur (A9)
+
+- **Masalah**: Top Donator digabung per `supporter_name`, sehingga semua donasi tanpa nama (disimpan sebagai "Anonim") tergabung menjadi satu "donatur" palsu yang bisa memegang peringkat 1. Spesifikasi (`docs/01`): donatur masuk leaderboard "jika nama diberikan".
+- **Perbaikan** (`config.repo.js`, `donasi.js`): `getTopDonators` hanya menghitung donatur bernama. Anonim = nama kosong/NULL, atau `anonim`/`anonymous` (tanpa peduli huruf besar/kecil dan spasi tepi). Nama dengan spasi tepi atau beda huruf besar/kecil digabung menjadi satu (`TRIM`, collation). Fungsi baru `getAnonymousDonationStats` ({jumlah, total}); menu /donasi menampilkan satu baris "🕶️ Donasi anonim: Nx — Rp..." terpisah dari ranking. Donasi anonim tetap terhitung di total keseluruhan dan di "Donasi Terbaru". Nama yang hanya mirip ("Anonimus") tetap donatur bernama.
+- **Keputusan: donasi tidak dikaitkan ke akun Telegram** (`user_id` tetap NULL). Webhook Trakteer hanya membawa nama dan pesan bebas yang diketik donatur; mengambil ID Telegram dari situ bisa dipalsukan (siapa pun bisa menulis ID orang lain) dan akan memberi lencana/peringkat ke akun yang salah. Konsekuensi yang diterima: dua orang yang memakai nama sama dihitung satu, dan donasi tidak masuk leaderboard mingguan (sesuai `docs/01`). Bila kelak dibutuhkan, rancangannya harus berupa tautan yang diverifikasi (mis. kode tautan sekali pakai dari bot).
+- **Test**: `donasi.test.js` 35 -> 48 test (9 di antaranya gagal pada kode lama): anonim tidak diranking walau totalnya terbesar, hanya-anonim, variasi nama anonim, nama mirip, penggabungan spasi/huruf besar, statistik nol, anonim tetap di Donasi Terbaru dan total.
+- Tidak ada perubahan skema; tidak perlu `db:sync`.
