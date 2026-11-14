@@ -173,3 +173,6 @@ CREATE TABLE IF NOT EXISTS `bot_sessions` (
   PRIMARY KEY (`scope`, `session_key`),
   KEY `idx_bot_sessions_expires` (`expires_at`)
 );
+
+-- Emoji rank buatan admin (A7): kolom baru di rank_confession_limits.
+ALTER TABLE `rank_confession_limits` ADD COLUMN `emoji` VARCHAR(16) NULL;

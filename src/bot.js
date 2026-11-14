@@ -1,6 +1,7 @@
 import { Telegraf, session } from 'telegraf';
 import dotenv from 'dotenv';
 import { configService } from './services/config.service.js';
+import { loadRankEmojis } from './services/rank-emoji.js';
 import startCommand from './commands/start.js';
 import registerCommand from './commands/register.js';
 import confessCommand from './commands/confess.js';
@@ -106,6 +107,7 @@ export async function startBot({ bot: injected } = {}) {
   // Validasi konfigurasi dulu (gagal cepat sebelum menyentuh DB).
   if (!injected && !process.env.BOT_TOKEN) throw new Error('BOT_TOKEN tidak ditemukan di environment variables.');
   await configService.init();
+  await loadRankEmojis(); // emoji rank buatan admin (tidak melempar)
 
   let bot = injected;
   if (!bot) {

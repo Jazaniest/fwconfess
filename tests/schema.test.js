@@ -15,6 +15,7 @@ const REQUIRED_COLUMNS = {
   confessions: ['status'],
   dagetan: ['title', 'prize', 'ranks', 'created_by', 'drawn_at'],
   daget_winners: ['telegram_id', 'username'],
+  rank_confession_limits: ['emoji'],
 };
 
 // Menguji skema TEST lama (schema.sql + schema.missing.sql); tidak relevan pada mode TEST_SCHEMA_SOURCE=sync.

@@ -91,6 +91,7 @@ export const TABLES = [
       ['showme_max_count', 'INT NULL'],
       ['price_coins', 'INT NOT NULL DEFAULT 0'],
       ['price_idr', 'INT NOT NULL DEFAULT 0'],
+      ['emoji', 'VARCHAR(16) NULL'],
     ],
     pk: 'PRIMARY KEY (`rank`)',
   }),

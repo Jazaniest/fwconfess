@@ -51,6 +51,18 @@ export async function updateRankLimit(rankName, limitData) {
   return result;
 }
 
+/** Emoji rank buatan admin (hanya baris yang emojinya terisi). @returns {Promise<Map<string,string>>} */
+export async function getRankEmojis() {
+  const [rows] = await db.query("SELECT `rank`, `emoji` FROM `rank_confession_limits` WHERE `emoji` IS NOT NULL AND `emoji` <> ''");
+  return new Map(rows.map((r) => [String(r.rank).trim().toLowerCase(), r.emoji]));
+}
+
+/** Setel emoji rank (null = hapus). @returns {Promise<boolean>} false jika rank tidak ada. */
+export async function setRankEmoji(rankName, emoji) {
+  const [res] = await db.query('UPDATE `rank_confession_limits` SET `emoji` = ? WHERE `rank` = ?', [emoji ?? null, rankName]);
+  return res.affectedRows === 1;
+}
+
 /** Jumlah user yang memakai sebuah rank. */
 export async function countUsersWithRank(rankName) {
   const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM `users` WHERE `rank` = ?', [rankName]);

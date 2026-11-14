@@ -245,7 +245,7 @@ describe('panel admin: CRUD rank', () => {
       expect(t).toMatch(/Harga:\* 20 🪙 \/ Rp 20\.000/);
       expect(datas(lastEdit(bot))).toEqual([
         'admin_rank_toggle_vip', 'admin_rank_setlimit_vip_confess', 'admin_rank_setlimit_vip_hitme',
-        'admin_rank_setlimit_vip_showme', 'admin_rank_price_edit_vip', 'admin_rank_settings',
+        'admin_rank_setlimit_vip_showme', 'admin_rank_price_edit_vip', 'admin_rank_emoji_vip', 'admin_rank_settings',
       ]);
       expect(bot.callsTo('answerCallbackQuery')).toHaveLength(1);
     });

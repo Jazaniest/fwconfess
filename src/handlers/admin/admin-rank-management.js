@@ -6,7 +6,8 @@
  */
 import { Markup } from 'telegraf';
 import * as RankLimitRepo from '../../repositories/rank_confession_limits.repo.js';
-import { escLegacyMd } from '../../utils/formatters.js';
+import { escLegacyMd, getRankEmoji } from '../../utils/formatters.js';
+import { forgetRankEmoji } from '../../services/rank-emoji.js';
 import { handleAdminRankLimitEdit } from './admin-settings.js';
 
 export const PROTECTED_RANK = 'member'; // rank bawaan semua user baru: tidak boleh dihapus
@@ -36,7 +37,7 @@ export async function handleAdminRankManagement(ctx, adminInputState = null, not
     let message = (notice ? `${notice}\n\n` : '') + '🛠️ *Kelola Definisi Rank*\n\nBerikut adalah daftar rank yang ada di sistem.\n\n';
     if (ranks.length === 0) message += '_Belum ada rank._\n';
     ranks.forEach(rank => {
-      message += `*${escLegacyMd(rank.rank)}* ${rank.is_active ? '✅' : '⛔ nonaktif'}\n` +
+      message += `${getRankEmoji(rank.rank)} *${escLegacyMd(rank.rank)}* ${rank.is_active ? '✅' : '⛔ nonaktif'}\n` +
                  `  ├ Confess: ${rank.max_count}x\n` +
                  `  ├ Hit Me: ${rank.hitme_max_count}x\n` +
                  `  ├ Show Me: ${rank.showme_max_count}x\n` +
@@ -224,5 +225,6 @@ export async function handleAdminDeleteRankConfirm(ctx, rank) {
       { parse_mode: 'Markdown', reply_markup: { inline_keyboard: backToManagement() } }
     );
   }
+  forgetRankEmoji(rank);
   await handleAdminRankManagement(ctx, null, `🗑️ Rank *${escLegacyMd(rank)}* berhasil dihapus.`);
 }

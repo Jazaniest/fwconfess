@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **40 file / 1161 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **41 file / 1198 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -15,7 +15,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A4 | ~~State input teks panel admin bot~~ **SELESAI**: `adminInputState` (Map global) dan draf broadcast dipindah ke sesi (`ctx.session.adminInput` / `adminBroadcast`): kedaluwarsa 10 menit, dibatalkan perintah "/..." dan alur teks lain, bertahan saat restart. State pencarian user ikut (tidak tersimpan selamanya). Lihat "State input admin di sesi (A4)". | - | Selesai |
 | A5 | ~~Aksi tulis panel admin web~~ **SELESAI**: `POST /admin/settings` dan suspend/activate dites end-to-end (login bcrypt + CSRF + sesi MySQL); 3 bug diperbaiki; halaman Users/Confessions/Donations dites dengan data (paginasi, escape HTML). Lihat "Panel admin web: aksi tulis (A5)". | - | Selesai |
 | A6 | ~~Pembersihan kode mati~~ **SELESAI**: 6 file dihapus (`src/utils/keyboard.js`, `test.js`, view `broadcast`/`broadcast-history`/`blacklist`/`logs`), 14 fungsi lama `chat.repo.js`, 32 alias `Database.*` tak terpakai, dan 9 fungsi repo tak terpakai. Lihat "Pembersihan kode mati (A6)". | - | Selesai |
-| A7 | Rank buatan admin belum dikenal `ALL_RANKS`/emoji/label di `utils/formatters.js` (statis); menonaktifkan/menghapus rank tidak mengubah rank user yang sudah memilikinya | Tampilan rank buatan admin kurang rapi. | Rendah |
+| A7 | ~~Rank buatan admin di formatter~~ **SELESAI (kode)**: kolom `rank_confession_limits.emoji`, tombol "Ubah Emoji" di panel, cache di formatter, fallback 🏅; label rank sudah memakai nama apa adanya. Menonaktifkan rank tidak memindahkan pemegangnya (keputusan, dites). Lihat "Emoji rank buatan admin (A7)". | **Jalankan `npm run db:sync` di DB asli** (menambah kolom `emoji`); tanpa itu tombol emoji gagal menyimpan, bot tetap jalan. | **Jalankan** |
 | A8 | ~~Daget: batal + hadiah~~ **SELESAI**: admin bisa membatalkan daget aktif (konfirmasi, diumumkan ke channel); kolom `dagetan.prize` + langkah hadiah di wizard (5 langkah). "Ubah" sengaja tidak dibuat (batal + buat ulang). Lihat "Daget: batal + hadiah (A8)". | Kolom `prize` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
 | A9 | Donasi: "Top Donator" digabung per nama (semua donatur tanpa nama menjadi satu "Anonim"); donasi tidak dikaitkan ke akun | Sesuai docs, tetapi kurang akurat. | Rendah |
 | A10 | Cache keanggotaan channel/grup (`getChatMember` dipanggil 2x per aksi terproteksi) | Rentan batas laju Telegram saat ramai. | Rendah |
@@ -497,7 +497,7 @@ Perubahan (`handlers/admin/admin-rank-management.js`, `commands/admin.js`, `rank
 Terbuka:
 1. Rank yang dinonaktifkan/dihapus tidak mengubah rank user yang sudah memilikinya (rank tetap tersimpan di `users.rank`); limit untuk rank yang tidak punya definisi aktif ditangani oleh logika limit (default).
 2. Nama rank yang sudah ada dengan huruf besar/spasi/simbol (dibuat sebelum validasi ini) tidak diubah; tombol Ubah/Hapus tetap bekerja selama nama muat di callback_data (<= 64 byte).
-3. Harga rupiah selalu koin x 1000 (tidak bisa diatur terpisah); `ALL_RANKS` statis di formatters.js (emoji rank, label) tidak mengenal rank buatan admin.
+3. Harga rupiah selalu koin x 1000 (tidak bisa diatur terpisah). ~~`ALL_RANKS` statis tidak mengenal rank buatan admin~~ emoji diatasi di A7.
 4. Penghapusan tidak membersihkan `daget` lama yang menyebut rank itu di kolom `ranks` (daget mendatang yang memilih rank terhapus tidak punya peserta).
 
 ## Verifikasi panel admin: kelola user / detail user
@@ -675,3 +675,13 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **Ubah (edit) sengaja tidak dibuat**: batalkan lalu buat ulang cukup untuk daget yang belum diundi, dan tidak menimbulkan keadaan setengah jadi (peserta sudah melihat pengumuman lama).
 - **Test**: `daget.test.js` 65 -> 82 test (hadiah: wizard, validasi, escape, NULL lama, undian; batal: tombol per peran, alur penuh sampai lewat waktu undian, klik ganda, status tidak sah, non-admin, id tak ada, channel gagal). Test lain yang memakai wizard (`text-router`, `session-store`) disesuaikan ke 5 langkah.
 - **Diterapkan pada DB asli (2026-11-14)**: backup `backup_sebelum_prize_20261114_1800.sql` (32 tabel, di-gitignore) -> `npm run db:sync` (1 tindakan: `ALTER TABLE dagetan ADD COLUMN prize VARCHAR(255) NULL`) -> `npm run db:check` kosong. Jumlah baris sama sebelum/sesudah (32 tabel, 88 baris; `dagetan` 7, `daget_winners` 10). Restart bot agar kode baru dipakai.
+
+## Emoji rank buatan admin (A7)
+
+- **Masalah nyata**: `getRankEmoji` memakai peta statis, jadi rank buatan admin (mis. `vip2`) selalu tampil 👤 di menfess channel dan Show Me. (`ALL_RANKS` hanya cadangan wizard daget saat tabel rank kosong; label rank memang memakai nama rank apa adanya, jadi tidak ada yang perlu diubah di sana.)
+- **Perbaikan**: kolom baru `rank_confession_limits.emoji` (VARCHAR(16) NULL, di `src/db/schema-spec.js`). `formatters.js` menyimpan cache override (`setRankEmojiOverrides`/`setRankEmojiOverride`) sehingga formatter tetap sinkron tanpa DB. `src/services/rank-emoji.js`: `loadRankEmojis()` dipanggil di `startBot` (tidak pernah melempar; bila kolom belum ada karena belum `db:sync`, bot memakai emoji bawaan), `saveRankEmoji` (DB lalu cache), `forgetRankEmoji` (saat rank dihapus), `parseRankEmoji` (tepat satu grapheme emoji, bendera diterima). Urutan emoji: buatan admin > bawaan > 🏅 untuk rank asing (tanpa rank = 👤).
+- **Panel admin**: layar Edit Rank menampilkan emoji dan tombol "🎨 Ubah Emoji" (`admin_rank_emoji_<rank>`); kirim satu emoji, `-` menghapus, `/cancel` membatalkan. Daftar "Kelola Definisi Rank" menampilkan emoji di depan nama. Wizard tambah rank tetap 5 langkah (emoji diatur sesudah rank dibuat).
+- **Keputusan: rank nonaktif**. Menonaktifkan rank hanya menyembunyikannya dari menu /rank dan pilihan rank daget; user yang sudah memilikinya TIDAK dipindahkan dan tetap memakai limit rank itu (pencarian limit tidak menyaring `is_active`). Menghapus sudah ditolak selama masih ada pemegangnya. Dipaku oleh 2 test.
+- **Test**: `tests/features/rank-emoji.test.js` (37 test: formatter, validasi, repo, cache, load saat start termasuk DB gagal, alur panel, bukan admin, hapus rank, keputusan rank nonaktif). `admin-rank-crud.test.js` disesuaikan (tombol baru).
+- **WAJIB di DB asli**: `npm run db:check` lalu `npm run db:sync` (menambah `rank_confession_limits.emoji`; aditif). Tanpa itu, tombol Ubah Emoji gagal menyimpan; bot tetap jalan dengan emoji bawaan.
+- **Catatan**: satu kali `schema-sync.test.js > setelah terapkan, kode bisa menulis hal yang sebelumnya gagal` gagal pada satu run mode sync, lalu lulus 3x berturut-turut (sendiri dan di suite penuh). Penyebab belum diketahui; bila muncul lagi, selidiki (DB sementara `menfess_bot_sync_test`).

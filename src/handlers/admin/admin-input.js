@@ -8,6 +8,7 @@
 import { Database } from '../../commands/database.js';
 import { showBanConfirmation } from './admin-ban.js';
 import { showSearchResults } from './admin-users.js';
+import { parseRankEmoji, saveRankEmoji } from '../../services/rank-emoji.js';
 import {
   handleAdminRefRewardsPublic, handleAdminReferralSettings,
   handleAdminManageCoFounder, handleAdminAdSettings,
@@ -55,6 +56,18 @@ export async function handleAdminInputText(ctx, state, adminInputState) {
       await Database.updateRankLimit(rankData.rank, state.actionType, val, rankData.is_active);
       adminInputState.delete(userId);
       await ctx.reply(`✅ Limit ${label} rank ${state.rank} diperbarui: ${val}x per window`, { reply_markup: back('🔙 Kembali ke Rank', `admin_rank_limit_edit_${state.rank}`) });
+      return true;
+    }
+    case 'set_rank_emoji': {
+      const remove = text === '-';
+      const emoji = remove ? null : parseRankEmoji(text);
+      if (!remove && !emoji) { await ctx.reply('❌ Kirim tepat satu emoji (contoh: 🔥), atau ketik - untuk menghapus emoji.'); return true; }
+      adminInputState.delete(userId);
+      const saved = await saveRankEmoji(state.rank, emoji);
+      await ctx.reply(
+        saved ? (emoji ? `✅ Emoji rank ${state.rank} diatur: ${emoji}` : `✅ Emoji rank ${state.rank} dihapus (memakai emoji bawaan).`) : '❌ Rank tidak ditemukan.',
+        { reply_markup: back('🔙 Kembali ke Rank', `admin_rank_limit_edit_${state.rank}`) }
+      );
       return true;
     }
     case 'set_rank_price': {

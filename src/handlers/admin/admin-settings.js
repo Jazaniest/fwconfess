@@ -4,6 +4,7 @@
 import { Database } from '../../commands/database.js';
 import { db } from '../../services/db.js';
 import { configService } from '../../services/config.service.js';
+import { getRankEmoji } from '../../utils/formatters.js';
 
 // Beberapa menu dipanggil dari tombol (callback) ATAU setelah admin mengetik teks: pakai edit bila dari tombol,
 // reply bila dari pesan teks (answerCbQuery/editMessageText gagal di update teks).
@@ -277,7 +278,7 @@ export async function handleAdminRankLimitEdit(ctx, rank) {
   if (!rankData) return ctx.reply('❌ Rank tidak ditemukan.');
 
   await ctx.editMessageText(
-    `✏️ *Edit Rank: ${rank}*\n\nStatus: ${rankData.is_active ? '✅ Aktif' : '❌ Nonaktif'}\n\n📊 *Limit saat ini:*\n• Confess: *${rankData.max_count}x*\n• Hit Me: *${rankData.hitme_max_count}x*\n• Show Me: *${rankData.showme_max_count}x*\n\n💰 *Harga:* ${rankData.price_coins ?? 0} 🪙 / Rp ${Number(rankData.price_idr ?? 0).toLocaleString('id-ID')}\n\nPilih aksi:`,
+    `✏️ *Edit Rank: ${rank}*\n\nEmoji: ${getRankEmoji(rank)}\nStatus: ${rankData.is_active ? '✅ Aktif' : '❌ Nonaktif'}\n\n📊 *Limit saat ini:*\n• Confess: *${rankData.max_count}x*\n• Hit Me: *${rankData.hitme_max_count}x*\n• Show Me: *${rankData.showme_max_count}x*\n\n💰 *Harga:* ${rankData.price_coins ?? 0} 🪙 / Rp ${Number(rankData.price_idr ?? 0).toLocaleString('id-ID')}\n\nPilih aksi:`,
     {
       parse_mode: 'Markdown',
       reply_markup: {
@@ -287,6 +288,7 @@ export async function handleAdminRankLimitEdit(ctx, rank) {
           [{ text: '✏️ Limit Hit Me', callback_data: `admin_rank_setlimit_${rank}_hitme` }],
           [{ text: '✏️ Limit Show Me', callback_data: `admin_rank_setlimit_${rank}_showme` }],
           [{ text: '💰 Ubah Harga', callback_data: `admin_rank_price_edit_${rank}` }],
+          [{ text: '🎨 Ubah Emoji', callback_data: `admin_rank_emoji_${rank}` }],
           [{ text: '🔙 Kembali', callback_data: 'admin_rank_settings' }]
         ]
       }
@@ -327,6 +329,18 @@ export async function handleAdminRankEditPrice(ctx, rank, adminInputState) {
       parse_mode: 'Markdown',
       reply_markup: { inline_keyboard: [[{ text: '❌ Batal', callback_data: `admin_rank_prices` }]] }
     }
+  );
+}
+
+export async function handleAdminRankEditEmoji(ctx, rank, adminInputState) {
+  const ranks = await Database.getAllRankLimits();
+  if (!ranks.find(r => r.rank.trim() === rank)) {
+    return ctx.editMessageText('❌ Rank tidak ditemukan.', { reply_markup: { inline_keyboard: [[{ text: '🔙 Kembali', callback_data: 'admin_rank_management' }]] } });
+  }
+  adminInputState.set(ctx.from.id, { action: 'set_rank_emoji', rank });
+  await ctx.editMessageText(
+    `🎨 *Ubah Emoji — Rank: ${rank}*\n\nEmoji sekarang: ${getRankEmoji(rank)}\n\nKirimkan *satu emoji* untuk rank ini (contoh: 🔥).\nKetik \`-\` untuk menghapus emoji buatan dan kembali ke bawaan.\n\n_Ketik /cancel untuk membatalkan_`,
+    { parse_mode: 'Markdown', reply_markup: { inline_keyboard: [[{ text: '❌ Batal', callback_data: `admin_rank_limit_edit_${rank}` }]] } }
   );
 }
 

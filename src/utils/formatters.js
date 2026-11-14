@@ -55,10 +55,33 @@ export function getGenderEmoji(gender) {
   return genderEmojis[gender?.toLowerCase()] || '👤';
 }
 
+// Emoji rank buatan admin (kolom rank_confession_limits.emoji), diisi oleh services/rank-emoji.js.
+// Disimpan di sini agar formatter tetap sinkron dan tanpa akses DB. Menimpa emoji bawaan.
+let customRankEmojis = new Map();
+
+/** Ganti seluruh daftar emoji rank buatan admin. @param {Map<string,string>} map nama rank -> emoji */
+export function setRankEmojiOverrides(map) {
+  customRankEmojis = new Map(map);
+}
+
+/** Setel atau hapus (emoji falsy) emoji satu rank. */
+export function setRankEmojiOverride(rank, emoji) {
+  const key = String(rank || '').toLowerCase();
+  if (emoji) customRankEmojis.set(key, emoji);
+  else customRankEmojis.delete(key);
+}
+
+/** Emoji untuk rank yang tidak dikenal (rank buatan admin tanpa emoji). */
+export const DEFAULT_CUSTOM_RANK_EMOJI = '🏅';
+
 /**
- * Dapatkan emoji berdasarkan rank.
+ * Dapatkan emoji berdasarkan rank. Urutan: emoji buatan admin, emoji bawaan, '🏅' untuk rank lain
+ * (tanpa rank = '👤').
  */
 export function getRankEmoji(rank) {
+  if (!rank) return '👤';
+  const custom = customRankEmojis.get(String(rank).toLowerCase());
+  if (custom) return custom;
   const rankEmojis = {
     'admin': '👑',
     'moderator': '🛡️',
@@ -74,7 +97,7 @@ export function getRankEmoji(rank) {
     'ascendant': '🪽',
     'mythos': '🌌'
   };
-  return rankEmojis[rank?.toLowerCase()] || '👤';
+  return rankEmojis[String(rank).toLowerCase()] || DEFAULT_CUSTOM_RANK_EMOJI;
 }
 
 /**

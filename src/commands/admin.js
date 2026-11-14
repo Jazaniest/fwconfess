@@ -33,7 +33,7 @@ import {
   handleAdminRlSetMsgSuccess, handleAdminRlReset, handleAdminRlResetConfirm,
   handleAdminRankSettings, handleAdminRankToggle, handleAdminRankLimits, handleAdminRankLimitEdit,
   handleAdminRankToggleOne, handleAdminRankSetLimit,
-  handleAdminPromoteUser, handleAdminDoPromote, handleAdminRankPrices, handleAdminRankEditPrice,
+  handleAdminPromoteUser, handleAdminDoPromote, handleAdminRankPrices, handleAdminRankEditPrice, handleAdminRankEditEmoji,
   handleAdminReferralSettings, handleAdminReferralToggle, handleAdminRefRewardsPublic,
   handleAdminRefEditPublicReward, handleAdminRefRewardCoFounder, handleAdminManageCoFounder,
   handleAdminAddCoFounder, handleAdminRemoveCoFounder,
@@ -156,6 +156,7 @@ export default function adminPanel(bot, targetChannelId) {
   bot.action(/^admin_rank_delete_(.+)$/, adminMiddleware, ack((ctx) => handleAdminDeleteRank(ctx, ctx.match[1])));
   bot.action('admin_rank_settings', adminMiddleware, handleAdminRankSettings);
   bot.action('admin_rank_prices', adminMiddleware, handleAdminRankPrices);
+  bot.action(/^admin_rank_emoji_(.+)$/, adminMiddleware, (ctx) => handleAdminRankEditEmoji(ctx, ctx.match[1].trim(), adminInput(ctx)));
   bot.action(/^admin_rank_price_edit_(.+)$/, adminMiddleware, (ctx) => handleAdminRankEditPrice(ctx, ctx.match[1], adminInput(ctx)));
   bot.action('admin_rank_toggle', adminMiddleware, handleAdminRankToggle);
   bot.action('admin_rank_limits', adminMiddleware, handleAdminRankLimits);
