@@ -14,6 +14,7 @@ import csrf from 'csurf';
 import { createPaymentRouter } from './routes/payment.js';
 import { createAdWebhookRouter } from './routes/adWebhook.js';
 import adminRouter from './routes/admin.js';
+import { createWebSessionStore } from './services/session-store.js';
 
 const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 
@@ -30,8 +31,9 @@ export function isAllowedOrigin(origin, env = process.env) {
  * @param {Function} [opts.telegramWebhook]  middleware webhook Telegraf (mode webhook), dipasang di path-nya
  * @param {string} [opts.telegramWebhookPath]
  * @param {object} [opts.env]
+ * @param {object} [opts.sessionStore]  store express-session (default: MySQL, tabel bot_sessions)
  */
-export function createApp({ bot, telegramWebhook, telegramWebhookPath, env = process.env } = {}) {
+export function createApp({ bot, telegramWebhook, telegramWebhookPath, env = process.env, sessionStore = createWebSessionStore() } = {}) {
   const app = express();
   app.disable('x-powered-by');
   if (env.TRUST_PROXY) {
@@ -71,9 +73,10 @@ export function createApp({ bot, telegramWebhook, telegramWebhookPath, env = pro
   let sessionSecret = env.SESSION_SECRET;
   if (!sessionSecret) {
     sessionSecret = crypto.randomBytes(32).toString('hex');
-    console.warn('⚠️ SESSION_SECRET tidak diset: memakai secret acak sementara (sesi admin hilang saat restart).');
+    console.warn('⚠️ SESSION_SECRET tidak diset: memakai secret acak sementara (admin harus login ulang setiap restart; isi SESSION_SECRET agar login bertahan).');
   }
   app.use(session({
+    store: sessionStore, // MySQL: login admin bertahan saat restart
     secret: sessionSecret,
     resave: false,
     // Sesi hanya dibuat saat benar-benar dipakai (login admin); true membuat sesi baru di MemoryStore

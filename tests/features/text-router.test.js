@@ -2,7 +2,7 @@
 // Memakai setupBot() asli (semua command terdaftar) + MySQL test; hanya Telegram yang di-stub.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { setupBot } from '../../src/bot.js';
-import { FLOW_TTL_MS, expireStaleFlow, clearTextFlows, startFlow, pendingOriginEdit } from '../../src/utils/flow-state.js';
+import { FLOW_TTL_MS, expireStaleFlow, clearTextFlows, startFlow } from '../../src/utils/flow-state.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
 import { command, textMessage, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
@@ -15,10 +15,17 @@ const CHANNEL = process.env.TARGET_CHANNEL_ID;
 const TABLES = [
   'users', 'confessions', 'anonymous_chats', 'hitme_requests', 'action_rate_limits', 'user_bans',
   'rank_confession_limits', 'bot_config', 'leaderboards', 'achievements', 'user_achievements', 'dagetan', 'daget_winners',
+  'bot_sessions',
 ];
 
 const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const same = (a, b) => String(a) === String(b);
+// Sesi bot disimpan di MySQL (bot_sessions); kuncinya "userId:chatId" (chat privat: sama).
+const sessionOf = async (id) => {
+  const rows = await q("SELECT data FROM bot_sessions WHERE scope = 'tg' AND session_key = ?", [`${id}:${id}`]);
+  return rows[0] ? JSON.parse(rows[0].data) : null;
+};
+const editingOrigin = async (id) => (await sessionOf(id))?.originEdit === true;
 
 function buildBot() {
   const bot = createTestBot({ session: false });
@@ -39,7 +46,6 @@ describe('router teks: prioritas & state basi', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(globalThis, 'setInterval').mockImplementation(() => 0);
-    pendingOriginEdit.clear();
     await resetDb(TABLES);
     await db.query("INSERT INTO rank_confession_limits (`rank`, max_count, is_active, hitme_max_count, showme_max_count) VALUES ('member', 5, 1, 1, 1), ('vip', 9, 1, 3, 3)");
     await seedUser({ telegram_id: A, username: 'alice', gender: 'perempuan', origin: 'Bandung', rank: 'member' });
@@ -103,9 +109,9 @@ describe('router teks: prioritas & state basi', () => {
     it('/cancel juga membatalkan edit origin yang menunggu', async () => {
       const bot = buildBot();
       await click(bot, 'edit_origin');
-      expect(pendingOriginEdit.has(A)).toBe(true);
+      expect(await editingOrigin(A)).toBe(true);
       await cmd(bot, 'cancel');
-      expect(pendingOriginEdit.has(A)).toBe(false);
+      expect(await editingOrigin(A)).toBe(false);
       expect(texts(bot, A).at(-1)).toMatch(/dibatalkan/);
       await say(bot, 'Jakarta');
       expect(await originOf(A)).toBe('Bandung');
@@ -129,7 +135,7 @@ describe('router teks: prioritas & state basi', () => {
       await say(bot, 'ini menfess saya');
       expect(await confessionsOf(A)).toHaveLength(1);
       expect(await originOf(A)).toBe('Bandung');
-      expect(pendingOriginEdit.has(A)).toBe(false);
+      expect(await editingOrigin(A)).toBe(false);
     });
 
     it('menfess lalu buat daget (admin): judul daget, BUKAN menfess publik', async () => {
@@ -181,7 +187,8 @@ describe('router teks: prioritas & state basi', () => {
 
     it('edit origin tertunda + chat aktif: teks diteruskan ke lawan, origin TIDAK berubah (tidak bocor ke profil publik)', async () => {
       const bot = buildBot();
-      pendingOriginEdit.set(B, true); // sisa dari tombol "Ubah Origin" sebelum chat dimulai
+      // sisa dari tombol "Ubah Origin" sebelum chat dimulai (sesi sudah tersimpan di MySQL)
+      await db.query("INSERT INTO bot_sessions (scope, session_key, data, expires_at) VALUES ('tg', ?, ?, ?)", [`${B}:${B}`, JSON.stringify({ originEdit: true }), Date.now() + 3_600_000]);
       await say(bot, 'halo ini pesan pribadi untuk lawan chat', B);
       expect(await originOf(B)).toBe('Medan');
       expect(texts(bot, A).some((t) => t.includes('halo ini pesan pribadi'))).toBe(true);
@@ -229,19 +236,18 @@ describe('router teks: prioritas & state basi', () => {
 
 describe('flow-state (unit)', () => {
   it('startFlow membersihkan alur lain; expireStaleFlow hanya setelah TTL; clearTextFlows menghapus semuanya', () => {
-    const ctx = { from: { id: 9 }, session: { isWritingConfession: true, confessionUser: {}, daget: { step: 'title' }, registration: { telegram_id: 9 } } };
-    pendingOriginEdit.set(9, true);
+    const ctx = { from: { id: 9 }, session: { isWritingConfession: true, confessionUser: {}, daget: { step: 'title' }, registration: { telegram_id: 9 }, originEdit: true } };
     startFlow(ctx, 'origin');
     expect(ctx.session.isWritingConfession).toBeUndefined();
-    expect(ctx.session.daget).toBeNull();
+    expect(ctx.session.daget).toBeUndefined();
     expect(ctx.session.registration).toBeUndefined();
-    expect(pendingOriginEdit.has(9)).toBe(true); // alur milik 'origin' sendiri tidak dihapus
+    expect(ctx.session.originEdit).toBe(true); // alur milik 'origin' sendiri tidak dihapus
     expect(ctx.session.textFlow.name).toBe('origin');
 
     const at = ctx.session.textFlow.at;
     expect(expireStaleFlow(ctx, at + FLOW_TTL_MS)).toBe(false);
     expect(expireStaleFlow(ctx, at + FLOW_TTL_MS + 1)).toBe(true);
-    expect(pendingOriginEdit.has(9)).toBe(false);
+    expect(ctx.session.originEdit).toBeUndefined();
     expect(ctx.session.textFlow).toBeUndefined();
     expect(expireStaleFlow(ctx)).toBe(false); // tidak ada alur
   });

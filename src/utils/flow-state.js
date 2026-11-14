@@ -7,8 +7,17 @@
  * berhari-hari kemudian (mis. judul daget, origin, balasan lain) terbit sebagai menfess publik.
  */
 
-/** Edit origin yang sedang menunggu teks, per user id (state global karena kunci = user, bukan sesi). */
-export const pendingOriginEdit = new Map();
+/**
+ * Edit origin yang sedang menunggu teks. Disimpan di sesi (ctx.session.originEdit) sehingga ikut
+ * tersimpan di MySQL dan bertahan saat bot restart.
+ */
+export const isEditingOrigin = (ctx) => ctx.session?.originEdit === true;
+export function setEditingOrigin(ctx) {
+  if (ctx.session) ctx.session.originEdit = true;
+}
+export function clearOriginEdit(ctx) {
+  if (ctx.session) delete ctx.session.originEdit;
+}
 
 export const FLOW_TTL_MS = 10 * 60 * 1000;
 
@@ -23,9 +32,9 @@ export function clearTextFlows(ctx, except = null) {
       delete s.confessionUser;
     }
     if (except !== 'register' && s.registration && !s.registration.done) delete s.registration;
-    if (except !== 'daget') s.daget = null;
+    if (except !== 'daget') delete s.daget;
+    if (except !== 'origin') delete s.originEdit;
   }
-  if (except !== 'origin' && ctx.from) pendingOriginEdit.delete(ctx.from.id);
   if (s && (!except || s.textFlow?.name !== except)) delete s.textFlow;
 }
 
@@ -44,6 +53,17 @@ export function expireStaleFlow(ctx, now = Date.now()) {
   return true;
 }
 
+/**
+ * Buang sisa alur yang sudah selesai (registrasi `done`, penanda `textFlow` tanpa alur aktif) agar sesi
+ * kembali kosong ({}) dan tidak menyisakan baris di tabel bot_sessions.
+ */
+export function pruneFinishedFlows(ctx) {
+  const s = ctx.session;
+  if (!s) return;
+  if (s.registration?.done) delete s.registration;
+  if (s.textFlow && !(s.isWritingConfession || s.registration || s.daget || s.originEdit)) delete s.textFlow;
+}
+
 /** Middleware Telegraf: kedaluwarsa + pembatalan oleh perintah, dijalankan sebelum handler teks. */
 export function flowGuard() {
   return (ctx, next) => {
@@ -55,6 +75,6 @@ export function flowGuard() {
       const isCommand = ctx.message.entities?.some((e) => e.type === 'bot_command' && e.offset === 0);
       if (isCommand && !/^\/cancel(@\w+)?(\s|$)/i.test(text)) clearTextFlows(ctx);
     }
-    return next();
+    return Promise.resolve(next()).finally(() => pruneFinishedFlows(ctx));
   };
 }

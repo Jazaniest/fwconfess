@@ -18,7 +18,8 @@ import searchCommand from './commands/search.js';
 import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
 import watchAdCommand from './commands/watchAd.js';
-import { flowGuard, pendingOriginEdit } from './utils/flow-state.js';
+import { flowGuard, isEditingOrigin } from './utils/flow-state.js';
+import { createTelegrafSessionStore, cleanupExpiredSessions } from './services/session-store.js';
 
 
 dotenv.config();
@@ -27,8 +28,9 @@ dotenv.config();
  * Pasang middleware, command, dan router teks ke bot. Dipisah dari startBot()
  * supaya bisa dites tanpa token asli, setMyCommands, atau cron.
  */
-export function setupBot(bot) {
-  bot.use(session({ defaultSession: () => ({}) }));
+export function setupBot(bot, { sessionStore = createTelegrafSessionStore() } = {}) {
+  // Sesi disimpan di MySQL (tabel bot_sessions): alur teks setengah jalan bertahan saat restart.
+  bot.use(session({ store: sessionStore, defaultSession: () => ({}) }));
   bot.use(flowGuard()); // alur teks kedaluwarsa 10 menit; perintah "/..." membatalkan alur yang tertinggal
   bot.use(maintenanceMode());
   bot.use(createBanMiddleware());
@@ -58,7 +60,7 @@ export function setupBot(bot) {
       return chatManager.sendAnonymousMessage(ctx, ctx.from.id, ctx.message.text);
     }
 
-    if (pendingOriginEdit.has(ctx.from.id) && ctx.chat.type === 'private') {
+    if (isEditingOrigin(ctx) && ctx.chat.type === 'private') {
       return handleOriginText(ctx, next);
     }
 
@@ -81,6 +83,7 @@ export function setupBot(bot) {
 }
 
 export const WEEKLY_RESET_CRON = '1 0 * * 1';
+export const SESSION_CLEANUP_CRON = '*/30 * * * *';
 
 export const BOT_COMMANDS = [
   { command: 'start', description: 'Mulai bot' },
@@ -128,6 +131,10 @@ export async function startBot({ bot: injected } = {}) {
     runWeeklyReset(bot, process.env.DISCUSSION_GROUP_ID);
   });
   console.log('🗓️ Job reset mingguan telah dijadwalkan setiap Senin pukul 00:01.');
+
+  // Bersihkan sesi kedaluwarsa (bot + panel admin web) di tabel bot_sessions: sekali saat start, lalu tiap 30 menit.
+  cleanupExpiredSessions();
+  schedule.scheduleJob(SESSION_CLEANUP_CRON, () => cleanupExpiredSessions());
 
   // Pembersihan sesi chat & request hit me dijalankan tiap 5 menit oleh setupCleanup()
   // di src/commands/hitme.js. Penghentian bot saat SIGINT/SIGTERM ditangani server.js.

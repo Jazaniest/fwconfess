@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **37 file / 1078 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **38 file / 1103 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -11,7 +11,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 |---|---|---|---|
 | A1 | ~~Migrasi produksi resmi~~ **SELESAI (belum dijalankan di produksi)**: `npm run db:check` membandingkan DB dengan yang dibutuhkan kode dan `npm run db:sync` menambahkan yang kurang (aditif, idempoten, tanpa DROP/DELETE). Spesifikasi di `src/db/schema-spec.js`. Lihat "Sinkronisasi skema". | Yang tersisa adalah menjalankannya di produksi (D2) setelah backup. | **Jalankan** |
 | A2 | ~~`.env.example` + validasi env saat start~~ **SELESAI**: `.env.example` (semua variabel yang dibaca kode, dijaga test), `src/config/env.js` (validasi), `npm run env:check`, dan `main()` menolak start bila ada variabel WAJIB yang kosong/salah. Lihat "Konfigurasi .env". | Sisa: **perbaiki `.env` Anda sendiri** (lihat hasil `npm run env:check`). | **Jalankan** |
-| A3 | Penyimpanan sesi di MySQL/Redis (sesi admin web, sesi Telegraf, alur teks, pembatas login) | Semuanya di memori: restart bot menghapus alur yang berjalan dan sesi admin; tidak aman bila lebih dari satu instance. | Sedang |
+| A3 | ~~Sesi di MySQL~~ **SELESAI (kode); tabel `bot_sessions` belum ada di DB asli**: sesi Telegraf (alur menfess/registrasi/edit origin/daget) dan sesi login admin web disimpan di MySQL, bertahan saat restart. Lihat "Sesi di MySQL (A3)". | Yang tersisa: `npm run db:sync` di DB asli (membuat `bot_sessions`; sebelum itu bot tetap jalan dengan sesi di memori + peringatan) dan mengisi `SESSION_SECRET` di `.env`. | **Jalankan** |
 | A4 | `adminInputState` (panel admin bot) tanpa kedaluwarsa dan tidak ikut `flowGuard`; state pencarian user tetap tersimpan | Teks admin berikutnya bisa tertelan alur lama. | Sedang |
 | A5 | Panel admin web: halaman users, confessions, donations, settings baru dites sebatas bisa dirender; `POST /admin/settings` belum dites | Aksi tulis di web belum terbukti. | Sedang |
 | A6 | Pembersihan kode mati: `src/utils/keyboard.js`, `test.js` (root), view `broadcast*.ejs`/`blacklist.ejs`/`logs.ejs`, fungsi lama `chat.repo.js` (`chat_sessions`, `anonymous_messages`, `reveal_status`), alias `Database.*` yang tak dipakai | Mengurangi kebingungan (dua sistem chat, dua sistem config). | Rendah |
@@ -621,3 +621,15 @@ Catatan lingkungan: sebelumnya sempat tersambung ke MariaDB bawaan Ianseo (salah
 Database `menfess_bot` di MySQL 8.4.3 (Laragon). Urutan: backup (`mysqldump --single-transaction`, 29 tabel, file `backup_sebelum_sync_20261114_1309.sql`, di-gitignore, simpan di tempat aman) -> hitung baris -> `npm run db:sync` (6 tindakan, semua sukses) -> `npm run db:check` (kosong: skema sesuai).
 Diterapkan: tabel `processed_payments` dan `showme_requests` dibuat; kolom `anonymous_chats.reveal_requested_by`/`revealed_at` ditambah; `user_bans.banned_by` dan `confessions.status` (+`'deleted'`) dilonggarkan.
 Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris total); dua tabel baru kosong. Dengan ini pembayaran via webhook (idempotensi), Show Me, Reveal, suspend web, dan penandaan menfess terhapus tidak lagi terhalang skema. Belum diuji end-to-end di Telegram/Trakteer asli (daftar B).
+
+## Sesi di MySQL (A3)
+
+- **Tabel `bot_sessions`** (di `src/db/schema-spec.js`, dibuat oleh `npm run db:sync`): kunci (`scope`, `session_key`), `data` JSON, `expires_at` (epoch ms). Nama sengaja bukan `sessions`: DB asli sudah punya tabel lama `sessions` berbentuk lain (kosong, tidak disentuh).
+- **Kode**: `src/services/session-store.js` (`MysqlSessionStore`, adaptor `ExpressMysqlStore`, `cleanupExpiredSessions`), `src/repositories/session.repo.js`. Dipasang di `setupBot()` (`session({ store })` Telegraf, scope `tg`, TTL 7 hari) dan `createApp()` (express-session, scope `web`, TTL 8 jam sesuai cookie).
+- **Perilaku**: hanya chat privat yang disimpan (kunci `id:id`); sesi grup hanya di memori terbatas (tidak ada query per pesan grup). Tulis tanpa perubahan dilewati; sesi kosong tidak disimpan dan barisnya dihapus (`flowGuard` membuang sisa alur selesai lewat `pruneFinishedFlows`). Baris kedaluwarsa dibersihkan saat start dan tiap 30 menit (`SESSION_CLEANUP_CRON`).
+- **Bila DB/tabel bermasalah**: store jatuh ke memori dan mencetak peringatan (maks 1x/menit, menyebut `db:sync`); bot tetap jalan tanpa ketahanan restart.
+- **Perubahan terkait**: `pendingOriginEdit` (Map global) dipindah ke sesi (`ctx.session.originEdit`, helper `isEditingOrigin/setEditingOrigin/clearOriginEdit`); `daget.drawAt` kembali menjadi `Date` setelah dimuat dari JSON; sesi daget dibersihkan dengan `delete` (bukan `null`).
+- **Sengaja TIDAK dipindah**: pembatas login (`FailureLimiter`, memori: restart mengosongkan hitungan gagal), `adminInputState`/state pencarian (A4), cache config. Tidak aman untuk lebih dari satu instance bot (satu proses polling saja tetap aturannya).
+- **Admin web**: login bertahan setelah restart HANYA bila `SESSION_SECRET` di `.env` tetap (tanpa itu secret acak per proses membuat cookie lama tidak sah).
+- **Test**: `tests/features/session-store.test.js` (25: store, kedaluwarsa, lewati-tulis, grup, DB gagal, adaptor express, restart menfess/origin/daget/login admin). Suite lulus di mode biasa dan `TEST_SCHEMA_SOURCE=sync`, lint 0 error.
+- **Di DB asli**: belum dijalankan. Langkah: backup -> `npm run db:check` (harus hanya menunjukkan `bot_sessions` baru) -> `npm run db:sync`.

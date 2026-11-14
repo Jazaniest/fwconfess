@@ -6,7 +6,7 @@ import schedule from 'node-schedule';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createApp, isAllowedOrigin } from '../../src/app.js';
 import { loginLimiter } from '../../src/routes/admin.js';
-import { startBot, BOT_COMMANDS, WEEKLY_RESET_CRON } from '../../src/bot.js';
+import { startBot, BOT_COMMANDS, WEEKLY_RESET_CRON, SESSION_CLEANUP_CRON } from '../../src/bot.js';
 import { FailureLimiter } from '../../src/utils/rate-limiter.js';
 import { createGracefulShutdown } from '../../src/utils/shutdown.js';
 import { createTestBot } from '../helpers/bot.js';
@@ -282,7 +282,7 @@ describe('bootstrap: startBot', () => {
     vi.restoreAllMocks();
   });
 
-  it('mendaftarkan 8 perintah, tombol menu, dan menjadwalkan reset mingguan Senin 00:01', async () => {
+  it('mendaftarkan 8 perintah, tombol menu, dan menjadwalkan reset mingguan Senin 00:01 + pembersihan sesi', async () => {
     const jobs = [];
     vi.spyOn(schedule, 'scheduleJob').mockImplementation((rule, fn) => { jobs.push({ rule, fn }); return {}; });
     const bot = createTestBot({ session: false });
@@ -293,8 +293,7 @@ describe('bootstrap: startBot', () => {
     expect(cmds.map((c) => c.command)).toEqual(['start', 'menfess', 'profile', 'daget', 'leaderboard', 'rank', 'donasi', 'tontoniklan']);
     expect(cmds).toEqual(BOT_COMMANDS);
     expect(bot.callsTo('setChatMenuButton')[0].payload.menu_button).toEqual({ type: 'commands' });
-    expect(jobs).toHaveLength(1);
-    expect(jobs[0].rule).toBe(WEEKLY_RESET_CRON);
+    expect(jobs.map((j) => j.rule)).toEqual([WEEKLY_RESET_CRON, SESSION_CLEANUP_CRON]); // reset mingguan + pembersihan sesi kedaluwarsa
     expect(WEEKLY_RESET_CRON).toBe('1 0 * * 1');
   });
 

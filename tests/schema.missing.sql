@@ -161,3 +161,14 @@ CREATE TABLE IF NOT EXISTS `hitme_requests` (
 -- migrations/004_add_chat_reveal.sql (reveal identitas). ALTER terpisah agar error "kolom sudah ada" (1060) bisa diabaikan satu per satu.
 ALTER TABLE `anonymous_chats` ADD COLUMN `reveal_requested_by` BIGINT NULL DEFAULT NULL;
 ALTER TABLE `anonymous_chats` ADD COLUMN `revealed_at` TIMESTAMP NULL DEFAULT NULL;
+
+-- Sesi bot Telegram & panel admin web (src/db/schema-spec.js: bot_sessions)
+CREATE TABLE IF NOT EXISTS `bot_sessions` (
+  `scope`       VARCHAR(10) NOT NULL,
+  `session_key` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `data`        MEDIUMTEXT NOT NULL,
+  `expires_at`  BIGINT NOT NULL,
+  `updated_at`  BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`scope`, `session_key`),
+  KEY `idx_bot_sessions_expires` (`expires_at`)
+);

@@ -7,9 +7,8 @@ import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
 import { escLegacyMd as mdEscape } from '../utils/formatters.js';
 
-import { pendingOriginEdit, startFlow } from '../utils/flow-state.js';
+import { isEditingOrigin, setEditingOrigin, clearOriginEdit, startFlow } from '../utils/flow-state.js';
 
-export { pendingOriginEdit };
 
 export const VALID_GENDERS = ['male', 'female', 'other'];
 export const MAX_ORIGIN_LENGTH = 100;
@@ -153,7 +152,7 @@ export async function setGender(ctx, gender) {
 export async function askOrigin(ctx) {
   if (!(await requireRegistered(ctx))) return;
   startFlow(ctx, 'origin'); // membatalkan alur lain (menfess, registrasi, daget)
-  pendingOriginEdit.set(ctx.from.id, true);
+  setEditingOrigin(ctx);
   await ctx.reply('📍 *Ubah Origin*\n\nKetik asal kamu yang baru.\nKetik `-` jika ingin mengosongkan.', {
     parse_mode: 'Markdown',
     reply_markup: { inline_keyboard: [[{ text: '❌ Batal', callback_data: 'cancel_edit_origin' }]] },
@@ -163,7 +162,7 @@ export async function askOrigin(ctx) {
 export async function handleOriginText(ctx, next) {
   const userId = ctx.from.id;
   // Hanya chat pribadi: teks di grup dari user yang sedang mengedit tidak boleh jadi origin.
-  if (!pendingOriginEdit.has(userId) || ctx.chat?.type !== 'private') return next();
+  if (!isEditingOrigin(ctx) || ctx.chat?.type !== 'private') return next();
   const input = ctx.message.text.trim();
   if (input.startsWith('/')) return next(); // perintah bukan origin
   if (input.length > MAX_ORIGIN_LENGTH) {
@@ -171,7 +170,7 @@ export async function handleOriginText(ctx, next) {
     return;
   }
   const origin = input === '-' ? null : input;
-  pendingOriginEdit.delete(userId);
+  clearOriginEdit(ctx);
   await UserRepo.updateOrigin(userId, origin);
   // Teks polos: origin dari user bisa berisi karakter Markdown.
   await ctx.reply(`✅ Origin berhasil diubah ke ${origin || 'kosong'}.`, {
@@ -181,7 +180,7 @@ export async function handleOriginText(ctx, next) {
 
 export async function cancelEditOrigin(ctx) {
   await ctx.answerCbQuery();
-  pendingOriginEdit.delete(ctx.from.id);
+  clearOriginEdit(ctx);
   await ctx.editMessageText('❌ Edit origin dibatalkan.', {
     reply_markup: { inline_keyboard: [[{ text: '🔙 Kembali ke Profile', callback_data: 'btn_profile' }]] },
   });

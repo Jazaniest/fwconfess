@@ -181,8 +181,7 @@ async function initSession(ctx) {
 }
 
 function clearSession(ctx) {
-    if (!ctx.session) ctx.session = {};
-    ctx.session.daget = null;
+    if (ctx.session) delete ctx.session.daget;
 }
 
 // ─── Tampilan daftar daget aktif ──────────────────────────────────────────────
@@ -285,10 +284,12 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
         if (!s || s.step !== 'confirm' || !isAdmin(ctx.from.id)) return;
 
         // Ambil data dan tutup sesi SEKARANG: klik ganda tidak boleh membuat dua daget.
-        const { title, winnerCount, ranks, drawAt, available } = s;
+        // drawAt tersimpan di sesi sebagai teks ISO setelah dimuat ulang dari MySQL: ubah kembali ke Date.
+        const { title, winnerCount, ranks, available } = s;
+        const drawAt = new Date(s.drawAt);
         clearSession(ctx);
 
-        if (new Date(drawAt).getTime() < Date.now() + 5_000) {
+        if (!(drawAt.getTime() >= Date.now() + 5_000)) {
             return ctx.reply('⚠️ Waktu undian yang kamu pilih sudah lewat. Silakan buat ulang daget dengan waktu yang baru.', { reply_markup: homeKeyboard() });
         }
 

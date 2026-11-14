@@ -358,6 +358,21 @@ export const TABLES = [
     ],
     keys: ['KEY `daget_id` (`daget_id`)'],
   }),
+
+  // Sesi bot Telegram ('tg') dan panel admin web ('web') agar alur setengah jalan & login admin bertahan
+  // saat restart. Nama sengaja `bot_sessions`: DB produksi sudah punya tabel lama `sessions` dengan bentuk lain.
+  // session_key ascii_bin: id sesi express peka huruf besar/kecil.
+  table('bot_sessions', {
+    pk: 'PRIMARY KEY (`scope`, `session_key`)',
+    cols: [
+      ['scope', 'VARCHAR(10) NOT NULL'],
+      ['session_key', 'VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL'],
+      ['data', 'MEDIUMTEXT NOT NULL'],
+      ['expires_at', 'BIGINT NOT NULL'],
+      ['updated_at', 'BIGINT NOT NULL DEFAULT 0'],
+    ],
+    keys: ['KEY `idx_bot_sessions_expires` (`expires_at`)'],
+  }),
 ];
 
 /**

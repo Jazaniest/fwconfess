@@ -9,7 +9,7 @@ import showMeHandler from '../handlers/showme/showme.js';
 import reportHandler from '../handlers/report/report.js';
 import { createConfessionHandler } from '../handlers/confession.handler.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
-import { startFlow, clearTextFlows, pendingOriginEdit } from '../utils/flow-state.js';
+import { startFlow, clearTextFlows, isEditingOrigin } from '../utils/flow-state.js';
 
 
 /**
@@ -87,7 +87,7 @@ export default function confessCommand(bot, targetChannelId, chatManager) {
   // Command untuk cancel confession
   bot.command('cancel', privateChatOnly(), async (ctx) => {
     // /cancel membatalkan SEMUA alur teks (menfess, edit origin, registrasi, daget), bukan hanya menfess.
-    const hadAny = !!(ctx.session?.isWritingConfession || ctx.session?.textFlow || ctx.session?.daget || ctx.session?.registration || pendingOriginEdit.has(ctx.from.id));
+    const hadAny = !!(ctx.session?.isWritingConfession || ctx.session?.textFlow || ctx.session?.daget || ctx.session?.registration || isEditingOrigin(ctx));
     const wasConfessing = !!ctx.session?.isWritingConfession;
     clearTextFlows(ctx);
     if (wasConfessing) {
