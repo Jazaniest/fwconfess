@@ -7,11 +7,11 @@ Tes otomatis sudah memverifikasi logika dengan MySQL asli dan Telegram yang di-s
 1. **Siapkan dua akun Telegram**: akun admin (ID = `ADMIN_ID`) dan satu akun biasa. Idealnya tiga (untuk Hit Me dan daget).
 2. **Isi `.env`** yang masih kurang, lalu cek:
    ```bash
-   npm run hash-password
+   npm run hash-password -- "PASSWORD_BARUMU"
    npm run env:check
    ```
    - `SESSION_SECRET`: teks tetap, minimal 16 karakter (tanpa ini login admin web hilang tiap restart).
-   - `ADMIN_PASSWORD_HASH`: hasil `npm run hash-password`; hapus `ADMIN_PASSWORD` polos.
+   - `ADMIN_PASSWORD_HASH`: hasil `npm run hash-password -- "PASSWORD_BARUMU"` (hash dicetak ke layar; salin ke `.env`); hapus `ADMIN_PASSWORD` polos.
    - `env:check` harus tanpa masalah WAJIB.
 3. **Skema DB**: harus sudah tanpa selisih.
    ```bash
