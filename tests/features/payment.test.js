@@ -114,7 +114,7 @@ describe('POST /payment/webhook', () => {
       expect(res.status).toBe(200);
       const rows = await q('SELECT * FROM donations');
       expect(rows).toHaveLength(1);
-      expect(rows[0].total_amount).toBe(10000);
+      expect(rows[0].total_amount).toBe(5000); // price = total pembayaran (bukan satuan)
       expect(bot.callsTo('sendMessage').length).toBeGreaterThanOrEqual(1);
     });
 

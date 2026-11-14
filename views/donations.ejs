@@ -26,7 +26,7 @@
           <td class="p-2 max-w-xs truncate text-xs"><%= d.supporter_message || '—' %></td>
           <td class="p-2"><%= d.unit %></td>
           <td class="p-2"><%= d.quantity %></td>
-          <td class="p-2 font-medium">Rp<%= Number(d.total_amount || d.price * d.quantity).toLocaleString('id-ID') %></td>
+          <td class="p-2 font-medium">Rp<%= Number(d.total_amount || d.price).toLocaleString('id-ID') %></td>
           <td class="p-2 text-xs"><%= new Date(d.created_at).toLocaleString('id-ID') %></td>
         </tr>
       <% }) %>

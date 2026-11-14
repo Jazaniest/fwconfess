@@ -79,7 +79,9 @@ export async function updateReferralReward(level, amount) {
 
 export async function saveDonation({ transactionId, supporterName, supporterMessage, unit, quantity, price, userId }) {
   try {
-    const totalAmount = quantity * price;
+    // `price` dari webhook Trakteer adalah TOTAL pembayaran (bukan harga satuan); dikonfirmasi pemilik.
+    // Sebelumnya quantity * price menggelembungkan donasi lebih dari satu unit.
+    const totalAmount = price;
     const [result] = await db.query(
       `INSERT INTO \`donations\`
         (\`transaction_id\`, \`supporter_name\`, \`supporter_message\`, \`unit\`, \`quantity\`, \`price\`, \`total_amount\`, \`user_id\`)

@@ -206,12 +206,22 @@ describe('fitur donasi', () => {
       expect(await q('SELECT * FROM user_wallets')).toHaveLength(0);
     });
 
-    // [KARAKTERISASI] total_amount = quantity x price (price dianggap HARGA SATUAN), sedangkan alur rank &
-    // top up memperlakukan `price` sebagai TOTAL. Salah satunya keliru; lihat pertanyaan terbuka di STATUS.md.
-    it('[KARAKTERISASI] total_amount = quantity x price', async () => {
+    // `price` di payload Trakteer = TOTAL pembayaran (dikonfirmasi pemilik), sama seperti rank & top up koin.
+    it('total_amount = price (total), bukan quantity x price', async () => {
+      const { app, bot } = makeApp();
+      await post(app, payload({ quantity: 3, price: 15000 }));
+      const [row] = await q('SELECT quantity, price, total_amount FROM donations');
+      expect(row).toMatchObject({ quantity: 3, price: 15000, total_amount: 15000 });
+      expect(to(bot, CHANNEL)[0].payload.text).toMatch(/Nominal: \*Rp\s?15\.000/);
+    });
+
+    it('donasi 1 unit dan banyak unit dijumlahkan benar pada top donator dan total', async () => {
       const { app } = makeApp();
-      await post(app, payload({ quantity: 3, price: 5000 }));
-      expect((await q('SELECT total_amount FROM donations'))[0].total_amount).toBe(15000);
+      await post(app, payload({ supporter_name: 'Sari', quantity: 1, price: 1000 }));
+      await post(app, payload({ supporter_name: 'Sari', quantity: 5, price: 5000 }));
+      expect(Number(await Database.getTotalDonations())).toBe(6000); // SUM() dikembalikan mysql2 sebagai string
+      expect((await Database.getTopDonators(1))[0]).toMatchObject({ supporter_name: 'Sari', donation_count: 2 });
+      expect(Number((await Database.getTopDonators(1))[0].total)).toBe(6000);
     });
 
     it('tanpa nama: "Anonim"; nama/pesan/unit panjang dipotong', async () => {
