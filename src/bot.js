@@ -75,78 +75,57 @@ export function setupBot(bot) {
   return { chatManager, register, confess, daget };
 }
 
-export async function startBot() {
-  await configService.init();
-  const token = process.env.BOT_TOKEN;
-  if (!token) {
-    console.error('Error: BOT_TOKEN tidak ditemukan di environment variables.');
-    process.exit(1);
-  }
+export const WEEKLY_RESET_CRON = '1 0 * * 1';
 
-  const bot = new Telegraf(token);
-  bot.catch((err, ctx) => {
-    console.error(`❌ Bot error for update ${ctx.update?.update_id}:`, err.message);
-  });
+export const BOT_COMMANDS = [
+  { command: 'start', description: 'Mulai bot' },
+  { command: 'menfess', description: 'Kirim menfess' },
+  { command: 'profile', description: 'Lihat profil' },
+  { command: 'daget', description: 'Lihat & buat daget' },
+  { command: 'leaderboard', description: 'Lihat Papan Peringkat Mingguan' },
+  { command: 'rank', description: 'Pusat Peningkatan Rank' },
+  { command: 'donasi', description: 'Support bot dengan donasi' },
+  { command: 'tontoniklan', description: 'Dapatkan menfess gratis' },
+];
+
+/**
+ * Rakit bot, atur daftar perintah, dan jadwalkan job. Tidak menjalankan polling/webhook dan tidak
+ * mematikan proses: kegagalan fatal dilempar sebagai Error agar pemanggil (server.js) yang memutuskan.
+ * @param {object} [opts]
+ * @param {import('telegraf').Telegraf} [opts.bot]  instance siap pakai (untuk test); default: Telegraf(BOT_TOKEN)
+ */
+export async function startBot({ bot: injected } = {}) {
+  // Validasi konfigurasi dulu (gagal cepat sebelum menyentuh DB).
+  if (!injected && !process.env.BOT_TOKEN) throw new Error('BOT_TOKEN tidak ditemukan di environment variables.');
+  await configService.init();
+
+  let bot = injected;
+  if (!bot) {
+    bot = new Telegraf(process.env.BOT_TOKEN);
+    bot.catch((err, ctx) => {
+      console.error(`❌ Bot error for update ${ctx.update?.update_id}:`, err.message);
+    });
+  }
   setupBot(bot);
 
-  await bot.telegram.setMyCommands([
-    {
-      command: 'start',
-      description: 'Mulai bot'
-    },
-    {
-      command: 'menfess',
-      description: 'Kirim menfess'
-    },
-    {
-      command: 'profile',
-      description: 'Lihat profil'
-    },
-    {
-      command: 'daget',
-      description: 'Lihat & buat daget'
-    },
-    {
-      command: 'leaderboard',
-      description: 'Lihat Papan Peringkat Mingguan'
-    },
-    {
-      command: 'rank',
-      description: 'Pusat Peningkatan Rank'
-    },
-    {
-      command: 'donasi',
-      description: 'Support bot dengan donasi'
-    },
-    {
-      command: 'tontoniklan',
-      description: 'Dapatkan menfess gratis'
-    }
-  ]);
+  // Daftar perintah & tombol menu hanya kosmetik: Telegram sedang gagal tidak boleh menggagalkan startup bot.
+  try {
+    await bot.telegram.setMyCommands(BOT_COMMANDS);
+    // Opsi Telegraf bernama `menuButton` (bukan `menu_button`): nama salah membuat tombol menu tidak pernah diatur.
+    await bot.telegram.setChatMenuButton({ menuButton: { type: 'commands' } });
+  } catch (err) {
+    console.warn('⚠️ Gagal mengatur daftar perintah/menu bot (diabaikan):', err.message);
+  }
 
-  await bot.telegram.setChatMenuButton({
-    menu_button: {
-      type: 'commands'
-    }
-  });
-
-
-  // Jadwalkan reset mingguan
-  schedule.scheduleJob('1 0 * * 1', () => {
+  // Jadwalkan reset mingguan (Senin 00:01 menurut zona waktu server)
+  schedule.scheduleJob(WEEKLY_RESET_CRON, () => {
     console.log('⏰ Menjalankan job reset mingguan...');
     runWeeklyReset(bot, process.env.DISCUSSION_GROUP_ID);
   });
   console.log('🗓️ Job reset mingguan telah dijadwalkan setiap Senin pukul 00:01.');
 
-
   // Pembersihan sesi chat & request hit me dijalankan tiap 5 menit oleh setupCleanup()
-  // di src/commands/hitme.js. (Cron lama memanggil RequestManager.cleanupExpiredRequests
-  // yang tidak ada, jadi selalu gagal.)
-
-
-  // Graceful shutdown
-  process.once('SIGINT', () => bot.stop('SIGINT'));
-  process.once('SIGTERM', () => bot.stop('SIGTERM'));
+  // di src/commands/hitme.js. Penghentian bot saat SIGINT/SIGTERM ditangani server.js.
 
   return bot;
 }

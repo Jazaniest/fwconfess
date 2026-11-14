@@ -4,7 +4,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 
 | Fitur | File:baris | Dependensi | Prioritas | Status | Catatan |
 |---|---|---|---|---|---|
-| Bootstrap server + keep-alive | server.js:52, 46 | Express, bot | P1 | unverified | Mode webhook di server.js:57-64. Rakitan bot kini `setupBot(bot)` di src/bot.js (dites); `startBot()` (setMyCommands, cron, polling) belum dites |
+| Bootstrap server + keep-alive | server.js; src/app.js; src/bot.js startBot | Express, bot | P1 | verified | 50 test di tests/features/server.test.js + server-main.test.js. Lihat "Verifikasi bootstrap server". Belum dicoba: polling/webhook ke Telegram asli, deploy di belakang proxy |
 | Middleware session/maintenance/ban/badge | src/bot.js:36-39; src/middleware/*.js | DB, config | P1 | verified | 34 test di tests/features/bot-router.test.js (6 gagal di kode lama). Lihat "Verifikasi rakitan bot" |
 | /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | verified | 36 test di tests/features/start.test.js. Lihat "Verifikasi /start" |
 | Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | verified | 23 test di tests/features/register.test.js lulus (alur penuh, input bermasalah, kode referral dari /start). Lihat "Verifikasi registrasi". Produksi: kolom `users.referrer_id` harus ada |
@@ -497,3 +497,23 @@ Terbuka lainnya:
 1. "Top Donator" digabung per `supporter_name`: semua donatur tanpa nama tergabung menjadi satu "Anonim"; dua orang yang memakai nama sama dianggap satu.
 2. Donasi tidak dikaitkan ke akun Telegram (`user_id` selalu NULL), jadi tidak masuk leaderboard donatur (sesuai docs/01).
 3. Notifikasi donasi bergantung pada `ADMIN_ID` dan `TARGET_CHANNEL_ID`; tidak ada antrean ulang bila Telegram sedang gagal.
+
+## Verifikasi bootstrap server
+Test: `tests/features/server.test.js` (42 test: `createApp`, login admin web, CSRF, CORS, `startBot`, penutupan bertahap, pembatas) dan `tests/features/server-main.test.js` (8 test: `main()` polling/webhook/port terpakai; `startBot` di-mock, server HTTP sungguhan di port acak). Suite penuh: 33 file / 963 test lulus; lint 0 error.
+Struktur baru: `src/app.js` (`createApp`, tanpa efek samping saat di-import), `server.js` (`main()`, hanya berjalan otomatis bila dijalankan langsung / `npm start`), `src/utils/shutdown.js`, `src/utils/rate-limiter.js`. `startBot({ bot })` menerima bot injeksi untuk test.
+Bug yang diperbaiki:
+- **Tidak bisa dites / efek samping saat import:** `server.js` langsung menjalankan `main()` (termasuk `startBot`, `process.exit(1)` bila token hilang) begitu di-import. Kini `main()` hanya jalan saat dieksekusi langsung; `startBot` melempar Error (bukan `process.exit`).
+- **Tombol menu bot tidak pernah diatur:** `setChatMenuButton({ menu_button })` memakai nama opsi yang salah (Telegraf: `menuButton`), sehingga `menu_button` terkirim kosong.
+- **`app.listen` Express 5:** callback menerima error (mis. `EADDRINUSE`); port terpakai dulu dianggap sukses. Kini ditolak dengan error jelas.
+- **Handler SIGINT ganda:** `bot.js` dan `server.js` masing-masing memasang handler; `bot.stop()` melempar "Bot is not running" di mode webhook sebelum server sempat ditutup, dan `server.close()` menggantung karena koneksi keep-alive. Kini satu `createGracefulShutdown`: stop bot (toleran), tutup server (+ `closeAllConnections`), tutup pool DB, batas waktu 10 detik, sinyal kedua diabaikan.
+- **Kegagalan kosmetik menggagalkan startup:** error `setMyCommands`/menu kini hanya peringatan.
+- **Sesi memori bocor:** `saveUninitialized: true` membuat sesi baru di MemoryStore untuk setiap request tanpa cookie, termasuk ping keep-alive berkala. Kini `false`; `GET /` dipasang sebelum session; cookie `httpOnly`, `sameSite=lax`, umur 8 jam.
+- **`SESSION_SECRET` default tertanam di kode** (`'a-very-strong-secret'`): kini secret acak per proses + peringatan bila env tidak diset.
+- **Login admin web:** tanpa pembatas (brute force), `bcrypt.compare` melempar 500 bila password hilang/bukan string, dan sesi tidak diganti setelah login. Kini 5 kegagalan/15 menit per IP -> 429 + `Retry-After` (`TRUST_PROXY` agar `req.ip` benar di belakang proxy), form rusak -> 401, `session.regenerate` saat sukses.
+- **Webhook Express:** router `/payment` dan `/webhook` kini dipasang SEBELUM body parser global (token diverifikasi sebelum parse; JSON rusak dijawab 400 oleh router, bukan 500). Origin CORS asing dijawab 403 bersih, bukan 500 dengan stack. `X-Powered-By` dimatikan. `setWebhook` ganda dibuang (`createWebhook` sudah memanggilnya).
+Terbuka:
+1. **Zona waktu:** cron reset mingguan `1 0 * * 1` dan batas minggu leaderboard mengikuti zona waktu SERVER; di server UTC "Senin 00:01" jatuh 07:01 WIB. Pertimbangkan `TZ=Asia/Jakarta` (hati-hati: mengubah cara mysql2 membaca DATETIME lama, mis. `dagetan.draw_at`).
+2. Sesi admin memakai MemoryStore (hilang saat restart, tidak cocok bila memakai banyak instance); pembatas login juga di memori.
+3. Mode webhook: `createWebhook` memanggil `setWebhook` sebelum server mendengarkan; tidak memakai `secret_token` Telegram (hanya path rahasia).
+4. `.env.example` tidak ada; variabel baru/opsional: `TRUST_PROXY`, `BROADCAST_DELAY_MS`, `AD_*`, `ADMIN_PASSWORD_HASH`, `APP_URL`.
+5. Logout via GET (rentan CSRF logout, dampak rendah).

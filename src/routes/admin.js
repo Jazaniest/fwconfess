@@ -9,8 +9,12 @@ import * as ConfigRepo from '../repositories/config.repo.js';
 import * as StatsRepo from '../repositories/stats.repo.js';
 import * as BanRepo from '../repositories/ban.repo.js';
 import { configService } from '../services/config.service.js';
+import { FailureLimiter } from '../utils/rate-limiter.js';
 
 const router = Router();
+
+// Brute force login: 5 kegagalan / 15 menit per IP (di belakang proxy, set TRUST_PROXY agar req.ip benar).
+export const loginLimiter = new FailureLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
 const PER_PAGE = 20;
 
 // --- Navigasi ---
@@ -58,19 +62,34 @@ router.get('/login', (req, res) => {
 });
 
 router.post('/login', async (req, res) => {
-    const { username, password } = req.body;
+    const key = req.ip;
+    const wait = loginLimiter.retryAfterMs(key);
+    if (wait > 0) {
+        res.set('Retry-After', String(Math.ceil(wait / 1000)));
+        return res.status(429).render('login', { layout: false, error: 'Terlalu banyak percobaan gagal. Coba lagi nanti.' });
+    }
+
+    const { username, password } = req.body ?? {};
     const adminUsername = process.env.ADMIN_USERNAME;
     const adminPasswordHash = process.env.ADMIN_PASSWORD_HASH;
 
     if (!adminUsername || !adminPasswordHash) {
         return res.status(500).render('login', { layout: false, error: 'Server configuration error.' });
     }
-    const isPasswordMatch = await bcrypt.compare(password, adminPasswordHash);
-    if (username === adminUsername && isPasswordMatch) {
-        req.session.adminAuthed = true;
-        req.session.adminUsername = username;
-        return res.redirect('/admin');
+    // Form tanpa field / bukan string (bcrypt.compare melempar error -> 500) dihitung sebagai percobaan gagal.
+    const wellFormed = typeof username === 'string' && typeof password === 'string' && password.length > 0;
+    const isPasswordMatch = wellFormed && await bcrypt.compare(password, adminPasswordHash);
+    if (wellFormed && username === adminUsername && isPasswordMatch) {
+        loginLimiter.reset(key);
+        // Sesi baru setelah login (mencegah session fixation).
+        return req.session.regenerate((err) => {
+            if (err) return res.status(500).render('login', { layout: false, error: 'Gagal membuat sesi.' });
+            req.session.adminAuthed = true;
+            req.session.adminUsername = username;
+            req.session.save(() => res.redirect('/admin'));
+        });
     }
+    loginLimiter.recordFailure(key);
     res.status(401).render('login', { layout: false, error: 'Invalid username or password.' });
 });
 

@@ -1,0 +1,63 @@
+/**
+ * Penutupan bertahap: hentikan bot (jika berjalan), tutup server HTTP, tutup pool DB, lalu keluar.
+ * Setiap langkah ditangkap errornya (satu kegagalan tidak boleh membatalkan sisanya) dan ada batas
+ * waktu agar koneksi keep-alive yang menggantung tidak menahan proses selamanya.
+ *
+ * @param {object} deps
+ * @param {() => ({close: Function, closeAllConnections?: Function}|undefined)} deps.getServer
+ * @param {() => ({stop: Function}|undefined)} deps.getBot
+ * @param {() => Promise<void>} [deps.closeDb]
+ * @param {(code: number) => void} [deps.exit]
+ * @param {number} [deps.timeoutMs]
+ */
+export function createGracefulShutdown({ getServer, getBot, closeDb, exit = (c) => process.exit(c), timeoutMs = 10_000 }) {
+  let shuttingDown = false;
+
+  return async function gracefulShutdown(signal) {
+    if (shuttingDown) return; // sinyal kedua (Ctrl+C dua kali) tidak menjalankan ulang
+    shuttingDown = true;
+    console.log(`\n${signal} diterima. Menutup server...`);
+
+    const timer = setTimeout(() => {
+      console.error('⚠️ Penutupan melewati batas waktu, keluar paksa.');
+      exit(1);
+    }, timeoutMs);
+    timer.unref?.();
+
+    let code = 0;
+    const step = async (name, fn) => {
+      try {
+        await fn();
+      } catch (err) {
+        code = 1;
+        console.error(`❌ Gagal ${name}:`, err?.message ?? err);
+      }
+    };
+
+    const bot = getBot();
+    if (bot) {
+      // bot.stop() melempar bila bot tidak sedang berjalan (mis. mode webhook); itu bukan kegagalan.
+      await step('menghentikan bot', async () => {
+        try {
+          bot.stop(signal);
+        } catch (err) {
+          if (!/not running/i.test(err?.message ?? '')) throw err;
+        }
+      });
+    }
+
+    const server = getServer();
+    if (server) {
+      await step('menutup server HTTP', () => new Promise((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+        server.closeAllConnections?.(); // tutup koneksi keep-alive agar close() selesai
+      }));
+    }
+
+    if (closeDb) await step('menutup koneksi database', closeDb);
+
+    clearTimeout(timer);
+    console.log(code === 0 ? '✅ Server berhasil ditutup.' : '⚠️ Server ditutup dengan kesalahan.');
+    exit(code);
+  };
+}
