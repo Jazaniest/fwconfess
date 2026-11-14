@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { db } from '../services/db.js';
 import { Database } from '../commands/database.js';
-import { formatRupiah } from '../utils/formatters.js';
+import { formatRupiah, escLegacyMd } from '../utils/formatters.js';
 import * as LeaderboardRepo from '../repositories/leaderboard.repo.js';
 import * as EconomyRepo from '../repositories/economy.repo.js';
 import * as UserRepo from '../repositories/user.repo.js';
@@ -234,39 +234,54 @@ async function handleDonation(bot, payload) {
         return;
     }
 
+    // Angka harus bilangan bulat wajar (parseInt('abc') = NaN merusak query; negatif/raksasa merusak total).
+    const qty = Number(quantity);
+    const unitPrice = Number(price);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 100000 || !Number.isInteger(unitPrice) || unitPrice < 0 || unitPrice > 1_000_000_000) {
+        console.warn('⚠️ [DONATION] quantity/price tidak valid, diabaikan:', { quantity, price });
+        return;
+    }
+
+    let donation;
     try {
-        const donation = await Database.saveDonation({
-            transactionId: transaction_id,
-            supporterName: payload.supporter_name || 'Anonim',
-            supporterMessage: payload.supporter_message || null,
-            unit,
-            quantity: parseInt(quantity),
-            price: parseInt(price),
+        donation = await Database.saveDonation({
+            transactionId: String(transaction_id).slice(0, 255),
+            // Teks bebas dari donatur: dibatasi panjangnya agar muat di kolom & pesan Telegram.
+            supporterName: String(payload.supporter_name || 'Anonim').slice(0, 100),
+            supporterMessage: payload.supporter_message ? String(payload.supporter_message).slice(0, 500) : null,
+            unit: String(unit).slice(0, 50),
+            quantity: qty,
+            price: unitPrice,
             userId: null,
         });
-
-        if (!donation) {
-            console.log(`⏭️ [DONATION] Duplicate transaction_id: ${transaction_id}`);
-            return;
-        }
-
-        console.log(`✅ [DONATION] Donasi masuk: ${donation.supporter_name}`);
-
-        const notifText =
-            `❤️ *Donasi Masuk!*\n\n` +
-            `👤 Dari: *${donation.supporter_name}*\n` +
-            `☕ Unit: *${donation.quantity}x ${donation.unit}*\n` +
-            `💰 Nominal: *${formatRupiah(donation.total_amount)}*` +
-            (donation.supporter_message ? `\n💬 _"${donation.supporter_message}"_` : '');
-
-        await bot.telegram.sendMessage(channelId, notifText, { parse_mode: 'Markdown' });
-
-        const adminId = process.env.ADMIN_ID;
-        if (adminId) {
-            await bot.telegram.sendMessage(adminId, notifText + `\n\n🆔 \`${transaction_id}\``, { parse_mode: 'Markdown' });
-        }
-
     } catch (err) {
-        console.error('❌ [DONATION] Error proses webhook:', err);
+        console.error('❌ [DONATION] Gagal menyimpan donasi:', err);
+        return;
+    }
+
+    if (!donation) {
+        console.log(`⏭️ [DONATION] Duplicate transaction_id: ${transaction_id}`);
+        return;
+    }
+
+    console.log(`✅ [DONATION] Donasi masuk: ${donation.supporter_name}`);
+
+    // Nama/pesan donatur di-escape: karakter Markdown membuat Telegram menolak notifikasi.
+    const notifText =
+        `❤️ *Donasi Masuk!*\n\n` +
+        `👤 Dari: *${escLegacyMd(donation.supporter_name)}*\n` +
+        `☕ Unit: *${donation.quantity}x ${escLegacyMd(donation.unit)}*\n` +
+        `💰 Nominal: *${formatRupiah(donation.total_amount)}*` +
+        (donation.supporter_message ? `\n💬 _"${escLegacyMd(donation.supporter_message)}"_` : '');
+
+    // Pengiriman terpisah: gagal ke channel tidak boleh membuat admin tidak diberi tahu (dan sebaliknya).
+    const targets = [[channelId, notifText]];
+    if (process.env.ADMIN_ID) targets.push([process.env.ADMIN_ID, notifText + `\n\n🆔 \`${donation.transaction_id}\``]);
+    for (const [chatId, text] of targets) {
+        try {
+            await bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' });
+        } catch (err) {
+            console.error(`❌ [DONATION] Gagal mengirim notifikasi ke ${chatId}:`, err.message);
+        }
     }
 }

@@ -11,7 +11,6 @@ import { startBot } from './src/bot.js';
 import { createPaymentRouter } from './src/routes/payment.js';
 import { createAdWebhookRouter } from './src/routes/adWebhook.js';
 import adminRouter from './src/routes/admin.js';
-import donasiCommand from './src/handlers/donasi/donasi.js';
 
 dotenv.config();
 
@@ -108,7 +107,6 @@ export async function main() {
   const webhookSecret = process.env.TRAKTEER_WEBHOOK_SECRET || '';
   app.use('/payment', createPaymentRouter(botInstance, webhookSecret));
   app.use('/webhook', createAdWebhookRouter(botInstance));
-  donasiCommand(botInstance, process.env.TRAKTEER_URL || 'https://trakteer.id/jzxyzx/tip');
 
   // Hanya jalankan server jika tidak dalam mode tes
   if (process.env.NODE_ENV !== 'test') {

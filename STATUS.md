@@ -29,7 +29,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | Cron reset mingguan | src/bot.js; src/jobs/weekly-reset.js | DB, Telegram | P2 | verified (job) | `runWeeklyReset` dites langsung (badge + pengumuman, pergantian tahun). Penjadwalan cron di `startBot()` ('1 0 * * 1') belum dites |
 | Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
 | Daget (undian hadiah) | src/handlers/daget.js; src/repositories/daget.repo.js | DB | P2 | verified | 60 test di tests/features/daget.test.js. Lihat "Verifikasi daget". Schema produksi `dagetan`/`daget_winners` harus punya kolom yang dipakai kode (lihat schema.missing.sql) |
-| Donasi (/donasi) | src/handlers/donasi/donasi.js:55,60,65 | API/DB (Trakteer) | P3 | unverified | Terdaftar DUA kali: src/bot.js:53 dan server.js:111, handler dobel; `totalAmount`/`totalCount` tidak dipakai |
+| Donasi (/donasi) | src/handlers/donasi/donasi.js; src/routes/payment.js handleDonation | API/DB (Trakteer) | P3 | verified (sebagian) | 35 test di tests/features/donasi.test.js (20 gagal di kode lama). Lihat "Verifikasi donasi". **Pertanyaan terbuka: arti `price` di payload Trakteer** |
 | Cari tag (/caritagar, /tag) | src/commands/search.js; src/repositories/confession.repo.js | DB | P3 | verified | 28 test di tests/features/search-tag.test.js (24 gagal di kode lama). Lihat "Verifikasi cari tag". Fitur dimatikan secara default (`feature_tagging_enabled`) |
 | /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
 | Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js; src/handlers/admin/*.js | DB, config | P2 | partial | Alur input teks (rate limit, rank, harga, promote, referral, iklan, cari user, ban/unban) dipulihkan & dites (29 test, tests/features/admin-panel.test.js). Laporan, broadcast, statistik, dan CRUD definisi rank kini dites (admin-reports/admin-broadcast/admin-stats/admin-rank-crud.test.js). Kelola user / detail user juga dites (admin-user-detail.test.js); semua bagian panel admin bot kini punya test. Lihat "Verifikasi panel admin" |
@@ -483,3 +483,17 @@ Terbuka:
 2. Daftar user memakai `is_active` (cache) untuk ikon ✅/🚫; konsisten selama ban lewat `createBan/removeBan`.
 3. State pencarian tersimpan di map input admin tanpa kedaluwarsa dan tetap ada setelah pencarian (teks admin berikutnya tidak lagi menimbulkan error, tetapi state hanya hilang lewat /cancel atau pencarian baru).
 4. Penghapusan data pribadi user (hak hapus akun) tidak ada.
+
+## Verifikasi donasi
+Test: `tests/features/donasi.test.js` (35 test; `donasiCommand` + `createPaymentRouter` asli, MySQL test). Suite penuh: 31 file / 912 test lulus; lint 0 error.
+Bug yang diperbaiki:
+- **Terdaftar dua kali** (`src/bot.js` dan `server.js`): handler kedua tak pernah jalan tetapi menyesatkan; dihapus dari server.js (ada test statis).
+- **Markdown:** nama donatur, unit, dan pesan donatur (teks bebas di Trakteer) tidak di-escape di menu /donasi, notifikasi channel, dan notifikasi admin -> Telegram menolak pesan; karena pengiriman ke channel dan admin berurutan dalam satu try, kegagalan channel juga membuat admin tidak diberi tahu. Kini di-escape dan dikirim terpisah (gagal satu tidak menggagalkan yang lain).
+- **Webhook tanpa validasi angka:** `quantity: "abc"` (NaN), negatif, pecahan, atau raksasa lolos sampai query/total; kini bilangan bulat wajar atau diabaikan (200, tanpa simpan/notifikasi). Nama dipotong 100, pesan 500, unit 50 karakter (sebelumnya error kolom/pesan terlalu panjang).
+- **Tombol Donasi:** `${trakteerUrl}?step=2` merusak URL yang sudah punya query dan URL kosong/tidak valid membuat Telegram menolak seluruh menu; kini `URL` API (`buildDonationUrl`), tombol dilewati bila URL tidak valid.
+- **Refresh:** kode menu disalin dua kali; kini satu `buildDonasiView`; callback dijawab satu kali ("message is not modified" tidak lagi melempar). Query `totalAmount`/`totalCount` yang tidak dipakai dibuang.
+**PERTANYAAN TERBUKA (perlu keputusan pemilik, tidak diubah):** `saveDonation` menghitung `total_amount = quantity x price` (menganggap `price` = harga satuan), sedangkan alur pembelian rank (`handleRankPurchase`) dan top up koin (`handleCoinTopup`) memperlakukan `price` dari webhook sebagai TOTAL (memeriksa `price >= harga paket` dan menghitung `quantity = harga/1000`). Salah satunya keliru. Jika `price` = total, maka "Nominal"/"Total donasi" untuk donasi bertumlah > 1 unit digelembungkan sebesar `quantity`x di menu, notifikasi, dan statistik admin. Cek satu payload webhook Trakteer asli (dashboard Trakteer > Integrasi > Webhook > uji kirim). Test `[KARAKTERISASI] total_amount = quantity x price` merekam perilaku sekarang.
+Terbuka lainnya:
+1. "Top Donator" digabung per `supporter_name`: semua donatur tanpa nama tergabung menjadi satu "Anonim"; dua orang yang memakai nama sama dianggap satu.
+2. Donasi tidak dikaitkan ke akun Telegram (`user_id` selalu NULL), jadi tidak masuk leaderboard donatur (sesuai docs/01).
+3. Notifikasi donasi bergantung pada `ADMIN_ID` dan `TARGET_CHANNEL_ID`; tidak ada antrean ulang bila Telegram sedang gagal.
