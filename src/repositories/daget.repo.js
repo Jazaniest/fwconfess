@@ -6,12 +6,12 @@ import { db } from '../services/db.js';
 
 // ─── Dagetan ────────────────────────────────────────────────────────────────
 
-export async function dbCreateDaget(title, winnerCount, ranks, drawAt, createdBy) {
+export async function dbCreateDaget(title, winnerCount, ranks, drawAt, createdBy, prize = null) {
   const [result] = await db.query(
     `INSERT INTO \`dagetan\`
-      (\`title\`, \`winner_count\`, \`ranks\`, \`draw_at\`, \`created_by\`)
-     VALUES (?, ?, ?, ?, ?)`,
-    [title, winnerCount, JSON.stringify(ranks), drawAt, createdBy] // Date: mysql2 memformat sesuai zona waktu pool, sama dengan saat dibaca
+      (\`title\`, \`prize\`, \`winner_count\`, \`ranks\`, \`draw_at\`, \`created_by\`)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [title, prize, winnerCount, JSON.stringify(ranks), drawAt, createdBy] // Date: mysql2 memformat sesuai zona waktu pool, sama dengan saat dibaca
   );
   return result.insertId;
 }

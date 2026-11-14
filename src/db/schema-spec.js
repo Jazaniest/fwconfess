@@ -339,6 +339,7 @@ export const TABLES = [
     id: AI_INT,
     cols: [
       ['title', 'VARCHAR(255) NULL'],
+      ['prize', 'VARCHAR(255) NULL'],
       ['winner_count', 'INT NOT NULL DEFAULT 1'],
       ['ranks', 'TEXT NULL'],
       ['status', "VARCHAR(20) DEFAULT 'waiting'"],

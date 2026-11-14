@@ -109,6 +109,7 @@ ALTER TABLE `confessions` ADD COLUMN `status` VARCHAR(20) NOT NULL DEFAULT 'pend
 -- KEPUTUSAN (asumsi): kode dijadikan acuan; kolom lama dibuat NULLABLE, kolom baru ditambah.
 -- Periksa DB produksi sebelum menganggap ini benar.
 ALTER TABLE `dagetan` ADD COLUMN `title` VARCHAR(255) NULL;
+ALTER TABLE `dagetan` ADD COLUMN `prize` VARCHAR(255) NULL;  -- hadiah (teks bebas), diisi admin saat membuat daget
 ALTER TABLE `dagetan` ADD COLUMN `ranks` TEXT NULL;  -- ASUMSI: JSON.stringify(ranks); bisa tipe JSON
 ALTER TABLE `dagetan` ADD COLUMN `created_by` BIGINT NULL;
 ALTER TABLE `dagetan` ADD COLUMN `drawn_at` DATETIME NULL;

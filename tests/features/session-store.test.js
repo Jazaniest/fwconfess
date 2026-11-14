@@ -318,6 +318,7 @@ describe('restart bot: alur teks bertahan', () => {
     const a = boot();
     await click(a, 'daget_create', ADMIN);
     await say(a, 'Giveaway Restart', ADMIN);
+    await say(a, 'Pulsa 50rb', ADMIN);
     await click(a, 'daget_rank_vip', ADMIN);
     await click(a, 'daget_rank_confirm', ADMIN);
     await say(a, '2', ADMIN);

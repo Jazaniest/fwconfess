@@ -145,7 +145,7 @@ describe('router teks: prioritas & state basi', () => {
       await say(bot, 'Giveaway Pulsa 50rb', ADMIN);
       expect(await confessionsOf(ADMIN)).toHaveLength(0);
       expect(toChannel(bot)).toHaveLength(0);
-      expect(texts(bot, ADMIN).at(-1)).toMatch(/Langkah 2 dari 4/);
+      expect(texts(bot, ADMIN).at(-1)).toMatch(/Langkah 2 dari 5/);
     });
 
     it('buat daget lalu menfess: teks menjadi menfess dan sesi daget dibatalkan', async () => {

@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **40 file / 1144 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **40 file / 1161 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -16,7 +16,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A5 | ~~Aksi tulis panel admin web~~ **SELESAI**: `POST /admin/settings` dan suspend/activate dites end-to-end (login bcrypt + CSRF + sesi MySQL); 3 bug diperbaiki; halaman Users/Confessions/Donations dites dengan data (paginasi, escape HTML). Lihat "Panel admin web: aksi tulis (A5)". | - | Selesai |
 | A6 | ~~Pembersihan kode mati~~ **SELESAI**: 6 file dihapus (`src/utils/keyboard.js`, `test.js`, view `broadcast`/`broadcast-history`/`blacklist`/`logs`), 14 fungsi lama `chat.repo.js`, 32 alias `Database.*` tak terpakai, dan 9 fungsi repo tak terpakai. Lihat "Pembersihan kode mati (A6)". | - | Selesai |
 | A7 | Rank buatan admin belum dikenal `ALL_RANKS`/emoji/label di `utils/formatters.js` (statis); menonaktifkan/menghapus rank tidak mengubah rank user yang sudah memilikinya | Tampilan rank buatan admin kurang rapi. | Rendah |
-| A8 | Daget: tidak ada batal/ubah setelah dibuat; hadiah tidak ada di model data (hanya judul) | Fitur minimal. | Rendah |
+| A8 | ~~Daget: batal + hadiah~~ **SELESAI**: admin bisa membatalkan daget aktif (konfirmasi, diumumkan ke channel); kolom `dagetan.prize` + langkah hadiah di wizard (5 langkah). "Ubah" sengaja tidak dibuat (batal + buat ulang). Lihat "Daget: batal + hadiah (A8)". | **Jalankan `npm run db:sync` di DB asli** (menambah kolom `prize`), kalau tidak membuat daget baru gagal. | **Jalankan** |
 | A9 | Donasi: "Top Donator" digabung per nama (semua donatur tanpa nama menjadi satu "Anonim"); donasi tidak dikaitkan ke akun | Sesuai docs, tetapi kurang akurat. | Rendah |
 | A10 | Cache keanggotaan channel/grup (`getChatMember` dipanggil 2x per aksi terproteksi) | Rentan batas laju Telegram saat ramai. | Rendah |
 | A11 | Kemungkinan balapan: dua chat aktif untuk satu pemilik menfess (Hit Me bersamaan); Telegraf `handlerTimeout` 90 dtk untuk handler lambat selain broadcast | Jarang, belum terbukti. | Rendah |
@@ -70,7 +70,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | Tonton iklan + webhook iklan selesai | src/commands/watchAd.js, src/routes/adWebhook.js | P2 | verified (tanpa situs asli) | watch-ad.test.js (41). B4 |
 | Leaderboard + reset mingguan | src/commands/leaderboard.js, src/jobs/weekly-reset.js | P2 | verified | leaderboard.test.js (35), server.test.js (penjadwalan). Zona waktu: C1; "Top Donatur" disembunyikan |
 | Pembersihan sesi chat/request | src/commands/hitme.js (setupCleanup) | P2 | verified (sebagian) | Interval 5 menit tercakup hitme.test.js |
-| Daget | src/handlers/daget.js | P2 | verified | daget.test.js (65). Hanya admin yang membuat. Schema produksi: A1 |
+| Daget | src/handlers/daget.js | P2 | verified | daget.test.js (82). Hanya admin yang membuat. Schema produksi: A1 |
 | Donasi | src/handlers/donasi/donasi.js | P3 | verified | donasi.test.js (35). Data lama perlu dikoreksi (D3) |
 | Cari tag | src/commands/search.js | P3 | verified | search-tag.test.js (28). Mati secara default (`feature_tagging_enabled`) |
 | Panel admin bot (laporan, broadcast, statistik, user, ban, rank CRUD, rate limit, feature flag, referral, iklan) | src/commands/admin.js, src/handlers/admin/* | P2 | verified | admin-panel/reports/broadcast/stats/rank-crud/user-detail.test.js. Perlu uji nyata: B8; A4 |
@@ -391,9 +391,9 @@ Bug yang diperbaiki:
 - Waktu undian dicek ulang saat konfirmasi (user bisa menunggu lama). Kegagalan pengumuman ke channel tidak lagi membuat pesan "Gagal membuat daget" padahal daget sudah tersimpan. Kontak admin di pesan pemenang (`@jzxty` tertanam di kode) kini dari `ADMIN_USERNAME`. Teks di grup dari user yang sedang dalam wizard tidak lagi dianggap input. `ranks` rusak tidak melempar. Kegagalan `syncScheduler` kini ditangkap (sebelumnya unhandled rejection).
 Terbuka:
 1. ~~Siapa boleh membuat daget?~~ DIPUTUSKAN: hanya admin (`ADMIN_ID`). `daget_create` dan `daget_confirm_yes` memeriksa `isAdmin`; user biasa hanya melihat daftar (tombol "Buat Daget Baru" disembunyikan, klik lama dijawab alert). Tanpa `ADMIN_ID` tidak ada yang bisa membuat. 5 test baru (daget.test.js 65 test).
-2. Daget tidak punya fitur batal/ubah setelah dibuat (hanya otomatis batal jika tanpa peserta); tidak ada cek peserta saat dibuat selain info jumlah.
+2. ~~Daget tidak punya fitur batal/ubah~~ batal dikerjakan di A8 (ubah = batal + buat ulang); tidak ada cek peserta saat dibuat selain info jumlah.
 3. Pemenang tidak dibatasi per user lintas daget; admin/pembuat bisa ikut menang.
-4. Hadiah tidak ada di model data (hanya judul); pembagian dilakukan manual oleh admin.
+4. ~~Hadiah tidak ada di model data~~ kolom `prize` ditambah di A8 (teks bebas); pembagian tetap manual oleh admin.
 5. Tabel produksi `dagetan`/`daget_winners` dibuat dari asumsi (schema.missing.sql); cek DB produksi.
 
 ## Catatan lingkungan test (DB dibuat ulang)
@@ -668,3 +668,10 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
   - Tabel lama di DB (`chat_sessions`, `anonymous_messages`, `reveal_status`, `sessions`): **tidak disentuh**, hanya kodenya yang dihapus.
   - Fasad `Database` tetap ada (25 pemanggil); menghapusnya butuh mengubah impor di file-file itu.
 
+## Daget: batal + hadiah (A8)
+
+- **Hadiah**: kolom baru `dagetan.prize` (VARCHAR(255) NULL, di `src/db/schema-spec.js`). Wizard kini 5 langkah: judul -> **hadiah (2-200 karakter)** -> rank -> jumlah pemenang -> waktu. Hadiah tampil di layar konfirmasi, pengumuman channel (dibuat dan pemenang), DM pemenang, dan daftar daget; di-escape Markdown. Daget lama (kolom `prize` NULL) tampil seperti sebelumnya tanpa baris hadiah. Hadiah hanya teks bebas: tidak ada saldo/pembayaran otomatis, pembagian tetap manual oleh admin.
+- **Batal**: di daftar `/daget` admin melihat tombol "Batalkan #N" per daget aktif -> layar konfirmasi -> "Ya, Batalkan" (`daget_stop_<id>` / `daget_stopyes_<id>`). Yang terjadi: `dbMarkDagetCancelled` (bersyarat `status='waiting'`, jadi klik ganda atau undian yang bersamaan hanya satu yang menang), timer dihapus, pembatalan diumumkan ke channel, admin diberi konfirmasi. Gagal mengumumkan ke channel tidak membatalkan pembatalan. Hanya admin (`isAdmin`); daget yang sudah `drawn`/`cancelled` atau id tak ada dijawab alert.
+- **Ubah (edit) sengaja tidak dibuat**: batalkan lalu buat ulang cukup untuk daget yang belum diundi, dan tidak menimbulkan keadaan setengah jadi (peserta sudah melihat pengumuman lama).
+- **Test**: `daget.test.js` 65 -> 82 test (hadiah: wizard, validasi, escape, NULL lama, undian; batal: tombol per peran, alur penuh sampai lewat waktu undian, klik ganda, status tidak sah, non-admin, id tak ada, channel gagal). Test lain yang memakai wizard (`text-router`, `session-store`) disesuaikan ke 5 langkah.
+- **WAJIB sebelum dipakai di DB asli**: `npm run db:check` lalu `npm run db:sync` (menambah `dagetan.prize`; aditif). Tanpa itu, membuat daget baru gagal (kolom tidak ada). Backup dulu seperti sebelumnya.

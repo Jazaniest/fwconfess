@@ -13,7 +13,7 @@ const REQUIRED_TABLES = [
 const REQUIRED_COLUMNS = {
   users: ['confession_count', 'is_cofounder', 'referrer_id', 'free_menfess_balance'],
   confessions: ['status'],
-  dagetan: ['title', 'ranks', 'created_by', 'drawn_at'],
+  dagetan: ['title', 'prize', 'ranks', 'created_by', 'drawn_at'],
   daget_winners: ['telegram_id', 'username'],
 };
 

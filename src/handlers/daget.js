@@ -49,6 +49,11 @@ function rankLabel(ranks, available = ALL_RANKS) {
     return available.length > 0 && available.every(r => ranks.includes(r)) ? 'Semua rank' : ranks.join(', ');
 }
 
+/** Baris hadiah untuk pesan (kosong untuk daget lama yang belum punya hadiah). */
+function prizeLine(prize) {
+    return prize ? `💰 Hadiah: *${escMd(prize)}*\n` : '';
+}
+
 function parseRanks(raw) {
     try {
         const v = JSON.parse(raw);
@@ -95,6 +100,7 @@ async function executeDraw(bot, channelId, discussionGroupId, dagetId) {
         const channelMsg =
             `🎉 *Pengumuman Pemenang Daget!*\n\n` +
             `🎁 *${escMd(daget.title)}*\n` +
+            prizeLine(daget.prize) +
             `👥 Rank peserta: ${rankLabel(ranks, await dbGetSelectableRanks())}\n` +
             `🏆 Jumlah pemenang: ${winners.length}\n\n` +
             `🥳 *Pemenang:*\n${winnerLines}\n\n` +
@@ -107,7 +113,8 @@ async function executeDraw(bot, channelId, discussionGroupId, dagetId) {
             await bot.telegram.sendMessage(
                 w.telegram_id,
                 `🎉 *Selamat, kamu menang Daget!*\n\n` +
-                `🎁 *${escMd(daget.title)}*\n\n` +
+                `🎁 *${escMd(daget.title)}*\n` +
+                prizeLine(daget.prize) + `\n` +
                 `Kamu terpilih sebagai pemenang.\n` +
                 `Segera hubungi admin ${escMd(adminHandle)} untuk klaim hadiahmu!`,
                 { parse_mode: 'Markdown' }
@@ -191,6 +198,10 @@ async function showDagetList(ctx) {
     // Hanya admin yang boleh membuat daget; user lain hanya melihat daftar.
     const rows = [[Markup.button.callback('🏠 Menu Utama', 'back_to_main')]];
     if (isAdmin(ctx.from.id)) rows.unshift([Markup.button.callback('➕ Buat Daget Baru', 'daget_create')]);
+    // Admin bisa membatalkan daget yang masih menunggu undian.
+    if (isAdmin(ctx.from.id)) {
+        dagetan.forEach((d, i) => rows.splice(rows.length - 1, 0, [Markup.button.callback(`🛑 Batalkan #${i + 1}`, `daget_stop_${d.id}`)]));
+    }
     const createKb = Markup.inlineKeyboard(rows);
 
     if (dagetan.length === 0) {
@@ -201,7 +212,7 @@ async function showDagetList(ctx) {
     let text = `🎲 *Daget Aktif (${dagetan.length})*\n\n`;
     dagetan.forEach((d, i) => {
         const ranks = parseRanks(d.ranks);
-        text += `*${i + 1}. ${escMd(d.title)}*\n` + `⏰ Undian: ${formatDate(d.draw_at)}\n` + `🏆 Pemenang: ${d.winner_count} orang\n` + `👥 Rank: ${rankLabel(ranks, available)}\n\n`;
+        text += `*${i + 1}. ${escMd(d.title)}*\n` + prizeLine(d.prize) + `⏰ Undian: ${formatDate(d.draw_at)}\n` + `🏆 Pemenang: ${d.winner_count} orang\n` + `👥 Rank: ${rankLabel(ranks, available)}\n\n`;
     });
     await ctx.reply(text, { parse_mode: 'Markdown', reply_markup: createKb.reply_markup });
 }
@@ -233,7 +244,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
         }
         await ctx.answerCbQuery();
         await initSession(ctx);
-        await ctx.reply(`🎲 *Buat Daget Baru*\n\n*Langkah 1 dari 4 — Nama Daget*\n\nKetik nama atau judul daget ini.\nContoh: _Giveaway Pulsa 50rb_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
+        await ctx.reply(`🎲 *Buat Daget Baru*\n\n*Langkah 1 dari 5 — Nama Daget*\n\nKetik nama atau judul daget ini.\nContoh: _Giveaway Pulsa 50rb_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
     });
 
     // ── Batal ───────────────────────────────────────────────────────────────────
@@ -241,6 +252,53 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
         await ctx.answerCbQuery('Dibatalkan.');
         clearSession(ctx);
         await ctx.reply('❌ Pembuatan daget dibatalkan.', { reply_markup: homeKeyboard() });
+    });
+
+    // ── Batalkan daget aktif (admin): konfirmasi dulu ───────────────────────────
+    bot.action(/^daget_stop_(\d+)$/, async (ctx) => {
+        if (!isAdmin(ctx.from.id)) {
+            return ctx.answerCbQuery('❌ Hanya admin yang bisa membatalkan daget.', { show_alert: true });
+        }
+        const daget = await dbGetDagetById(Number(ctx.match[1]));
+        if (!daget || daget.status !== 'waiting') {
+            return ctx.answerCbQuery('Daget ini sudah tidak aktif.', { show_alert: true });
+        }
+        await ctx.answerCbQuery();
+        await ctx.reply(
+            `🛑 *Batalkan daget ini?*\n\n🎁 *${escMd(daget.title)}*\n${prizeLine(daget.prize)}⏰ Undian: ${formatDate(daget.draw_at)}\n\nPengumuman pembatalan akan dikirim ke channel. Tidak bisa diurungkan.`,
+            {
+                parse_mode: 'Markdown',
+                reply_markup: Markup.inlineKeyboard([[
+                    Markup.button.callback('✅ Ya, Batalkan', `daget_stopyes_${daget.id}`),
+                    Markup.button.callback('↩️ Tidak', 'btn_daget'),
+                ]]).reply_markup,
+            }
+        );
+    });
+
+    bot.action(/^daget_stopyes_(\d+)$/, async (ctx) => {
+        if (!isAdmin(ctx.from.id)) {
+            return ctx.answerCbQuery('❌ Hanya admin yang bisa membatalkan daget.', { show_alert: true });
+        }
+        const id = Number(ctx.match[1]);
+        const daget = await dbGetDagetById(id);
+        // Bersyarat 'waiting': klik ganda / undian yang bersamaan hanya satu yang menang.
+        if (!daget || !(await dbMarkDagetCancelled(id))) {
+            return ctx.answerCbQuery('Daget ini sudah tidak aktif.', { show_alert: true });
+        }
+        await ctx.answerCbQuery('Daget dibatalkan.');
+        if (scheduledTimers.has(id)) {
+            clearTimeout(scheduledTimers.get(id));
+            scheduledTimers.delete(id);
+        }
+        await bot.telegram.sendMessage(
+            channelId,
+            `🛑 *Daget "${escMd(daget.title)}" Dibatalkan*\n\nDaget ini dibatalkan oleh admin dan tidak akan diundi.`,
+            { parse_mode: 'Markdown' }
+        ).catch((err) => console.error('❌ [DAGET] Gagal mengumumkan pembatalan ke channel:', err?.message));
+        await ctx.reply('✅ Daget dibatalkan dan pembatalan diumumkan ke channel.', {
+            reply_markup: Markup.inlineKeyboard([[Markup.button.callback('🎲 Lihat Daget Aktif', 'btn_daget')], [Markup.button.callback('🏠 Menu Utama', 'back_to_main')]]).reply_markup,
+        });
     });
 
     // ── Toggle "Pilih Semua" rank ───────────────────────────────────────────────
@@ -262,7 +320,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
         }
         await ctx.answerCbQuery();
         s.step = 'winner_count';
-        await ctx.reply(`✅ Rank dipilih: *${escMd(rankLabel(s.ranks, s.available))}*\n\n*Langkah 3 dari 4 — Jumlah Pemenang*\n\nMasukkan jumlah pemenang (angka 1–100).\nContoh: _3_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
+        await ctx.reply(`✅ Rank dipilih: *${escMd(rankLabel(s.ranks, s.available))}*\n\n*Langkah 4 dari 5 — Jumlah Pemenang*\n\nMasukkan jumlah pemenang (angka 1–100).\nContoh: _3_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
     });
 
     // ── Toggle rank individual (rank dinamis dari rank_confession_limits) ───────
@@ -285,7 +343,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
 
         // Ambil data dan tutup sesi SEKARANG: klik ganda tidak boleh membuat dua daget.
         // drawAt tersimpan di sesi sebagai teks ISO setelah dimuat ulang dari MySQL: ubah kembali ke Date.
-        const { title, winnerCount, ranks, available } = s;
+        const { title, prize, winnerCount, ranks, available } = s;
         const drawAt = new Date(s.drawAt);
         clearSession(ctx);
 
@@ -295,7 +353,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
 
         let dagetId;
         try {
-            dagetId = await dbCreateDaget(title, winnerCount, ranks, drawAt, ctx.from.id);
+            dagetId = await dbCreateDaget(title, winnerCount, ranks, drawAt, ctx.from.id, prize);
         } catch (err) {
             console.error('❌ [DAGET] Error membuat daget:', err);
             return ctx.reply('❌ Gagal membuat daget. Silakan coba lagi.');
@@ -303,7 +361,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
 
         scheduleDraw(bot, channelId, discussionGroupId, dagetId, drawAt);
 
-        const announcementText = `🎲 *Daget Baru Telah Dibuat!*\n\n` + `🎁 Judul: *${escMd(title)}*\n` + `👥 Rank peserta: ${escMd(rankLabel(ranks, available))}\n` + `🏆 Jumlah pemenang: *${winnerCount} orang*\n` + `⏰ Akan diundi pada: *${formatDate(drawAt)}*\n\n` + `Semoga beruntung!`;
+        const announcementText = `🎲 *Daget Baru Telah Dibuat!*\n\n` + `🎁 Judul: *${escMd(title)}*\n` + prizeLine(prize) + `👥 Rank peserta: ${escMd(rankLabel(ranks, available))}\n` + `🏆 Jumlah pemenang: *${winnerCount} orang*\n` + `⏰ Akan diundi pada: *${formatDate(drawAt)}*\n\n` + `Semoga beruntung!`;
         let announced = true;
         await bot.telegram.sendMessage(channelId, announcementText, { parse_mode: 'Markdown' }).catch((err) => {
             announced = false;
@@ -342,18 +400,30 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
                 return true;
             }
             session.title = text;
-            session.step = 'ranks';
-            await ctx.reply(`✅ Judul: *${escMd(text)}*\n\n*Langkah 2 dari 4 — Pilih Rank Peserta*\n\nPilih rank yang boleh ikut, lalu tekan ➡️ Lanjut.`, { parse_mode: 'Markdown', reply_markup: buildRankKeyboard(session.available, []).reply_markup });
+            session.step = 'prize';
+            await ctx.reply(`✅ Judul: *${escMd(text)}*\n\n*Langkah 2 dari 5 — Hadiah*\n\nKetik hadiah yang dibagikan.\nContoh: _Pulsa 50rb_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
             return true;
         }
 
-        // ── Langkah 2 / konfirmasi: dikendalikan tombol ────────────────────────────
+        // ── Langkah 2: Hadiah ─────────────────────────────────────────────────────
+        if (session.step === 'prize') {
+            if (text.length < 2 || text.length > 200) {
+                await ctx.reply('❌ Hadiah harus 2–200 karakter. Coba lagi.', { reply_markup: cancelKeyboard() });
+                return true;
+            }
+            session.prize = text;
+            session.step = 'ranks';
+            await ctx.reply(`✅ Hadiah: *${escMd(text)}*\n\n*Langkah 3 dari 5 — Pilih Rank Peserta*\n\nPilih rank yang boleh ikut, lalu tekan ➡️ Lanjut.`, { parse_mode: 'Markdown', reply_markup: buildRankKeyboard(session.available, []).reply_markup });
+            return true;
+        }
+
+        // ── Langkah 3 / konfirmasi: dikendalikan tombol ────────────────────────────
         if (session.step === 'ranks' || session.step === 'confirm') {
             await ctx.reply('ℹ️ Gunakan tombol pada pesan sebelumnya untuk melanjutkan, atau tekan ❌ Batal.', { reply_markup: cancelKeyboard() });
             return true;
         }
 
-        // ── Langkah 3: Jumlah pemenang ────────────────────────────────────────────
+        // ── Langkah 4: Jumlah pemenang ────────────────────────────────────────────
         if (session.step === 'winner_count') {
             const num = /^\d{1,3}$/.test(text) ? parseInt(text, 10) : NaN;
             if (isNaN(num) || num < 1 || num > 100) {
@@ -362,11 +432,11 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
             }
             session.winnerCount = num;
             session.step = 'draw_at';
-            await ctx.reply(`✅ Jumlah pemenang: *${num} orang*\n\n*Langkah 4 dari 4 — Waktu Undian*\n\nKetik waktu undian (WIB) dengan format *DD/MM/YYYY HH:MM*.\nContoh: _25/12/2026 20:00_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
+            await ctx.reply(`✅ Jumlah pemenang: *${num} orang*\n\n*Langkah 5 dari 5 — Waktu Undian*\n\nKetik waktu undian (WIB) dengan format *DD/MM/YYYY HH:MM*.\nContoh: _25/12/2026 20:00_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
             return true;
         }
 
-        // ── Langkah 4: Waktu undian ───────────────────────────────────────────────
+        // ── Langkah 5: Waktu undian ───────────────────────────────────────────────
         if (session.step === 'draw_at') {
             const date = parseDrawTime(text);
             if (!date) {
@@ -379,11 +449,12 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
             }
             session.drawAt = date;
             session.step = 'confirm';
-            const { title, winnerCount, ranks, available } = session;
+            const { title, prize, winnerCount, ranks, available } = session;
             const pool = await dbGetEligibleUsers(ranks);
             await ctx.reply(
                 `📋 *Konfirmasi Daget*\n\n` +
                 `🎁 Judul: *${escMd(title)}*\n` +
+                prizeLine(prize) +
                 `👥 Rank peserta: ${escMd(rankLabel(ranks, available))}\n` +
                 `🙋 Peserta memenuhi syarat saat ini: ${pool.length} orang\n` +
                 `🏆 Jumlah pemenang: *${winnerCount} orang*\n` +
