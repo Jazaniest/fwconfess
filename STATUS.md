@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **41 file / 1219 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **41 file / 1224 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -19,7 +19,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A8 | ~~Daget: batal + hadiah~~ **SELESAI**: admin bisa membatalkan daget aktif (konfirmasi, diumumkan ke channel); kolom `dagetan.prize` + langkah hadiah di wizard (5 langkah). "Ubah" sengaja tidak dibuat (batal + buat ulang). Lihat "Daget: batal + hadiah (A8)". | Kolom `prize` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
 | A9 | ~~Donasi: agregasi donatur~~ **SELESAI**: donatur anonim tidak lagi diranking di Top Donator (ringkasan terpisah "Donasi anonim"), nama digabung tanpa peduli spasi tepi/huruf besar. Donasi sengaja TIDAK dikaitkan ke akun (ID dari teks Trakteer bisa dipalsukan). Lihat "Donasi: agregasi donatur (A9)". | Tanpa perubahan skema; cukup restart bot. | **Restart bot** |
 | A10 | ~~Cache keanggotaan~~ **SELESAI**: hasil "anggota" di-cache 60 dtk per (chat, user) + permintaan bersamaan digabung; "bukan anggota"/gagal tidak di-cache. Lihat "Cache keanggotaan channel/grup (A10)". | Tanpa perubahan skema; restart bot. `.env` boleh kosong (opsional `MEMBERSHIP_CACHE_TTL_MS`). | **Restart bot** |
-| A11 | Kemungkinan balapan: dua chat aktif untuk satu pemilik menfess (Hit Me bersamaan); Telegraf `handlerTimeout` 90 dtk untuk handler lambat selain broadcast | Jarang, belum terbukti. | Rendah |
+| A11 | ~~Balapan dua chat aktif~~ **SELESAI**: terbukti dengan test konkuren, lalu `createChatSession` dibuat atomik (transaksi + kunci baris user); yang kalah balapan ditolak rapi. `handlerTimeout` ditelaah: tidak perlu kode. Lihat "Hit Me: balapan persetujuan (A11)". | Tanpa perubahan skema; restart bot. | **Restart bot** |
 
 ### B. Perlu Anda uji sendiri (butuh dunia nyata; test otomatis tidak bisa)
 | # | Uji | Yang diperiksa |
@@ -257,7 +257,7 @@ Konteks: ChatManager/RequestManager sudah dipindah ke DB (`anonymous_chats`, `hi
 - Reveal identitas: sudah dipindah (lihat "Reveal identitas (dipindah)").
 - Schema test: `anonymous_chats`, `hitme_requests` ditambah ke tests/schema.missing.sql dari DDL README (tanpa FK ke confessions karena tipe id beda).
 - (Basi, dihapus di A6) fungsi lama `chat.repo.js` untuk tabel `chat_sessions` sudah dihapus.
-- Dua pembuat/hitter bisa menembus pengecekan "sedang chat" bila menyetujui dua request bersamaan (race langka; tidak ada unique constraint).
+- ~~Dua pembuat/hitter bisa menembus pengecekan "sedang chat" bila menyetujui dua request bersamaan~~ diperbaiki di A11.
 
 ## Reveal identitas (dipindah)
 Keputusan pemilik: dipindah ke `anonymous_chats`. Hasil: seluruh suite 13 file / 292 test lulus; reveal.test.js 20 test.
@@ -706,3 +706,12 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **Tidak diubah**: `badge-enforcer.js` memanggil `getChatMember` per pesan teks di grup untuk membaca custom title; itu bukan cek keanggotaan dan bukan bagian A10.
 - **Test**: `middleware.test.js` 30 -> 39 (cache hit, kedaluwarsa, "bukan anggota"/error tidak di-cache, per user dan per chat, permintaan bersamaan, TTL 0/tak valid, clear, batas ukuran). `tests/setup.js` mematikan cache secara bawaan (`MEMBERSHIP_CACHE_TTL_MS=0`) agar test lain tidak saling bocor. `.env.example` diperbarui.
 - Tanpa perubahan skema; tidak perlu `db:sync`. `.env` boleh dibiarkan kosong (bawaan 60 dtk).
+
+## Hit Me: balapan persetujuan (A11)
+
+- **Terbukti** (bukan lagi dugaan): dua persetujuan yang bersamaan sama-sama lolos pengecekan "sedang chat" lalu sama-sama membuat sesi, sehingga satu user punya dua chat aktif. Dua skenario: (1) satu hitter di-approve dua pemilik bersamaan; (2) satu pemilik meng-approve dua hitter bersamaan. Test balapan (loop 8x) gagal pada kode lama.
+- **Penyebab**: `approveHitMeRequest` memeriksa `isUserInChat` untuk kedua pihak, lalu mengklaim request, lalu `createChatSession` melakukan INSERT, tanpa kunci apa pun di antaranya; MySQL tidak punya indeks UNIQUE parsial untuk "satu chat aktif per user".
+- **Perbaikan** (`chat-manager.js`, `request-manager.js`): `createChatSession` kini atomik. Satu transaksi mengunci baris `users` kedua pihak (urut menurut id, tanpa deadlock), memeriksa chat aktif dengan `FOR UPDATE`, lalu INSERT; mengembalikan `null` bila salah satu pihak sudah punya chat aktif. Notifikasi Telegram dikirim setelah commit (jaringan tidak menahan kunci). Di `approveHitMeRequest`, bila `createChatSession` mengembalikan `null`: klaim `approved` dikembalikan menjadi `declined` (tidak tersangkut tanpa chat), hitter diberi tahu, pemilik melihat pesan penolakan, dan antrian maju.
+- **`handlerTimeout` Telegraf (90 dtk)**: ditelaah, tidak perlu kode. Broadcast sudah berjalan di latar belakang; undian daget dan reset mingguan berjalan dari timer/cron, bukan handler update. Tidak ada handler update lain yang mendekati 90 dtk. Jika kelak ada, `bot.catch` hanya mencatat galatnya; handler tetap berjalan sampai selesai.
+- **Test**: `hitme.test.js` 51 -> 56 test (balapan kedua arah, yang kalah balapan, `createChatSession` menolak pihak yang sibuk, klik ganda approve). Stabil 3x berturut-turut.
+- Tanpa perubahan skema; tidak perlu `db:sync`. Bila sebelumnya sudah ada user dengan dua chat aktif di DB asli, keduanya tetap ada sampai berakhir/kedaluwarsa (job 1 jam); perbaikan ini mencegah kejadian baru.

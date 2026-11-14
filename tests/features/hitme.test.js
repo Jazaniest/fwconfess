@@ -286,6 +286,79 @@ describe('fitur Hit me / chat anonim', () => {
     });
   });
 
+  describe('balapan persetujuan (A11)', () => {
+    const OWNER2 = 444444;
+    const insertPending = async (authorId, hitterId, confessionId) => {
+      const [r] = await db.query(
+        "INSERT INTO hitme_requests (confession_author_id, hitter_id, confession_id, status) VALUES (?, ?, ?, 'pending')",
+        [authorId, hitterId, confessionId]
+      );
+      return r.insertId;
+    };
+    const activeChatsOf = async (userId) =>
+      q("SELECT * FROM anonymous_chats WHERE status = 'active' AND (confessor_id = ? OR hitter_id = ?)", [userId, userId]);
+
+    beforeEach(async () => {
+      await seedUser({ telegram_id: OWNER2, username: 'owner2', gender: 'perempuan', origin: 'Malang', rank: 'member' });
+      await db.query("INSERT INTO confessions (telegram_id, message_text, status, channel_message_id) VALUES (?, 'rahasia2', 'published', 7002)", [OWNER2]);
+    });
+
+    it('satu hitter di-approve dua pemilik BERSAMAAN: hanya satu chat aktif untuk hitter', async () => {
+      for (let i = 0; i < 8; i++) {
+        await q('DELETE FROM anonymous_chats');
+        await q('DELETE FROM hitme_requests');
+        const a = await insertPending(OWNER, HITTER, 1);
+        const b = await insertPending(OWNER2, HITTER, 2);
+        const bot = buildBot();
+        await Promise.all([click(bot, `approve_hitme_${a}`, OWNER), click(bot, `approve_hitme_${b}`, OWNER2)]);
+        expect(await activeChatsOf(HITTER)).toHaveLength(1);
+      }
+    });
+
+    it('satu pemilik meng-approve dua hitter BERSAMAAN: hanya satu chat aktif untuk pemilik', async () => {
+      for (let i = 0; i < 8; i++) {
+        await q('DELETE FROM anonymous_chats');
+        await q('DELETE FROM hitme_requests');
+        const a = await insertPending(OWNER, HITTER, 1);
+        const b = await insertPending(OWNER, HITTER2, 1);
+        const bot = buildBot();
+        await Promise.all([click(bot, `approve_hitme_${a}`, OWNER), click(bot, `approve_hitme_${b}`, OWNER)]);
+        expect(await activeChatsOf(OWNER)).toHaveLength(1);
+      }
+    });
+
+    it('yang kalah balapan: request ditolak (bukan tersangkut approved tanpa chat), hitter diberi tahu', async () => {
+      const a = await insertPending(OWNER, HITTER, 1);
+      const b = await insertPending(OWNER, HITTER2, 1);
+      const bot = buildBot();
+      await Promise.all([click(bot, `approve_hitme_${a}`, OWNER), click(bot, `approve_hitme_${b}`, OWNER)]);
+      const rows = await requests();
+      const approved = rows.filter((r) => r.status === 'approved');
+      expect(approved).toHaveLength(1);
+      expect(rows.filter((r) => r.status === 'declined')).toHaveLength(1);
+      const loser = rows.find((r) => r.status === 'declined');
+      expect(texts(bot, loser.hitter_id).some((t) => /ditolak|tidak bisa dimulai/.test(t))).toBe(true);
+      expect(await chats()).toHaveLength(1);
+    });
+
+    it('createChatSession: pihak yang sudah punya chat aktif -> null, tidak ada baris baru', async () => {
+      const bot = buildBot();
+      await db.query("INSERT INTO anonymous_chats (confession_id, confessor_id, hitter_id, status) VALUES (1, ?, 888888, 'active')", [OWNER]);
+      expect(await bot.hit.chatManager.createChatSession(1, OWNER2, HITTER)).toBeTruthy();
+      expect(await bot.hit.chatManager.createChatSession(1, OWNER, HITTER2)).toBeNull();
+      expect(await bot.hit.chatManager.createChatSession(2, OWNER2, HITTER2)).toBeNull(); // OWNER2 sudah di chat dengan HITTER
+      expect(await chats()).toHaveLength(2);
+    });
+
+    it('klik ganda approve pada request yang sama: tetap satu chat', async () => {
+      const a = await insertPending(OWNER, HITTER, 1);
+      const bot = buildBot();
+      await Promise.all([click(bot, `approve_hitme_${a}`, OWNER), click(bot, `approve_hitme_${a}`, OWNER)]);
+      expect(await chats()).toHaveLength(1);
+      expect((await requests())[0].status).toBe('approved');
+    });
+  });
+
   describe('validasi sesi aktif', () => {
     it('hitter sedang dalam chat: alert, tanpa request', async () => {
       await db.query("INSERT INTO anonymous_chats (confession_id, confessor_id, hitter_id, status) VALUES (1, 888888, ?, 'active')", [HITTER]);

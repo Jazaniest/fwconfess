@@ -158,7 +158,19 @@ export class RequestManager {
         // Klaim atomik: klik ganda / paralel hanya membuat satu sesi
         const [claimed] = await db.query("UPDATE `hitme_requests` SET `status` = 'approved' WHERE `id` = ? AND `status` = 'pending'", [requestId]);
         if (claimed.affectedRows !== 1) return;
-        await this.chatManager.createChatSession(request.confession_id, request.confession_author_id, request.hitter_id);
+        const session = await this.chatManager.createChatSession(request.confession_id, request.confession_author_id, request.hitter_id);
+        if (!session) {
+            // Kalah balapan: salah satu pihak baru saja mendapat chat aktif dari persetujuan lain. Kembalikan klaim
+            // agar request tidak tersangkut 'approved' tanpa chat, lalu tolak dengan jelas.
+            await db.query("UPDATE `hitme_requests` SET `status` = 'declined' WHERE `id` = ? AND `status` = 'approved'", [requestId]);
+            await this.bot.telegram.sendMessage(request.hitter_id, '😔 Chat tidak bisa dimulai karena salah satu pihak sedang dalam chat lain.').catch(() => {});
+            await ctx.editMessageText('❌ Salah satu dari kalian sudah berada dalam chat. Permintaan ditolak.');
+            const next = await getNextPendingRequest(request.confession_author_id);
+            if (next) {
+                await this.sendApprovalRequest(ctx, next.id, next.confession_author_id, next.hitter_id, next.is_super_hit);
+            }
+            return;
+        }
 
         await ctx.editMessageText('✅ *Permintaan Diterima!*\n\nChat anonymous telah dimulai. Silakan cek chat personal dari bot.');
 

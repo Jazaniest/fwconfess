@@ -58,23 +58,44 @@ export class ChatManager {
     }
 
     /**
-     * Create new chat session in the database
+     * Buat sesi chat baru SECARA ATOMIK: satu user tidak pernah punya dua chat aktif.
+     * Pengecekan "sedang chat" + INSERT berjalan dalam satu transaksi yang mengunci baris kedua user
+     * (urut menurut id agar dua transaksi tidak saling tunggu / deadlock), sehingga dua persetujuan yang
+     * bersamaan tidak sama-sama lolos pengecekan. Tidak ada UNIQUE di DB (MySQL tak punya indeks parsial).
+     * @returns {Promise<{id:number}|null>} null bila salah satu pihak sudah punya chat aktif (tidak ada yang dibuat).
      */
     async createChatSession(confessionId, confessorId, hitterId) {
+        let sessionId;
+        const conn = await db.getConnection();
         try {
-            const [result] = await db.query(
+            await conn.beginTransaction();
+            const ids = [...new Set([confessorId, hitterId].map(Number))].sort((a, b) => a - b);
+            await conn.query('SELECT `telegram_id` FROM `users` WHERE `telegram_id` IN (?) ORDER BY `telegram_id` FOR UPDATE', [ids]);
+            const [busy] = await conn.query(
+                "SELECT `id` FROM `anonymous_chats` WHERE `status` = 'active' AND (`confessor_id` IN (?) OR `hitter_id` IN (?)) LIMIT 1 FOR UPDATE",
+                [ids, ids]
+            );
+            if (busy.length) {
+                await conn.rollback();
+                return null;
+            }
+            const [result] = await conn.query(
                 'INSERT INTO `anonymous_chats` (`confession_id`, `confessor_id`, `hitter_id`, `status`, `last_message_at`) VALUES (?, ?, ?, ?, NOW())',
                 [confessionId, confessorId, hitterId, 'active']
             );
-            const sessionId = result.insertId;
-
-            await this.notifySessionStart(confessorId, hitterId, sessionId);
-
-            return { id: sessionId };
+            sessionId = result.insertId;
+            await conn.commit();
         } catch (error) {
+            await conn.rollback().catch(() => {});
             console.error('Error creating chat session:', error);
             throw error;
+        } finally {
+            conn.release();
         }
+
+        // Notifikasi di luar transaksi (jaringan Telegram tidak boleh menahan kunci baris).
+        await this.notifySessionStart(confessorId, hitterId, sessionId);
+        return { id: sessionId };
     }
 
     /**
