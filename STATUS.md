@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **39 file / 1120 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **40 file / 1144 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -13,7 +13,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A2 | ~~`.env.example` + validasi env saat start~~ **SELESAI**: `.env.example` (semua variabel yang dibaca kode, dijaga test), `src/config/env.js` (validasi), `npm run env:check`, dan `main()` menolak start bila ada variabel WAJIB yang kosong/salah. Lihat "Konfigurasi .env". | Sisa: **perbaiki `.env` Anda sendiri** (lihat hasil `npm run env:check`). | **Jalankan** |
 | A3 | ~~Sesi di MySQL~~ **SELESAI (kode + tabel `bot_sessions` sudah ada di DB asli)**: sesi Telegraf (alur menfess/registrasi/edit origin/daget) dan sesi login admin web disimpan di MySQL, bertahan saat restart. Lihat "Sesi di MySQL (A3)". | Yang tersisa: isi `SESSION_SECRET` di `.env` (agar login admin web bertahan setelah restart) lalu restart bot. | **Jalankan** |
 | A4 | ~~State input teks panel admin bot~~ **SELESAI**: `adminInputState` (Map global) dan draf broadcast dipindah ke sesi (`ctx.session.adminInput` / `adminBroadcast`): kedaluwarsa 10 menit, dibatalkan perintah "/..." dan alur teks lain, bertahan saat restart. State pencarian user ikut (tidak tersimpan selamanya). Lihat "State input admin di sesi (A4)". | - | Selesai |
-| A5 | Panel admin web: halaman users, confessions, donations, settings baru dites sebatas bisa dirender; `POST /admin/settings` belum dites | Aksi tulis di web belum terbukti. | Sedang |
+| A5 | ~~Aksi tulis panel admin web~~ **SELESAI**: `POST /admin/settings` dan suspend/activate dites end-to-end (login bcrypt + CSRF + sesi MySQL); 3 bug diperbaiki; halaman Users/Confessions/Donations dites dengan data (paginasi, escape HTML). Lihat "Panel admin web: aksi tulis (A5)". | - | Selesai |
 | A6 | Pembersihan kode mati: `src/utils/keyboard.js`, `test.js` (root), view `broadcast*.ejs`/`blacklist.ejs`/`logs.ejs`, fungsi lama `chat.repo.js` (`chat_sessions`, `anonymous_messages`, `reveal_status`), alias `Database.*` yang tak dipakai | Mengurangi kebingungan (dua sistem chat, dua sistem config). | Rendah |
 | A7 | Rank buatan admin belum dikenal `ALL_RANKS`/emoji/label di `utils/formatters.js` (statis); menonaktifkan/menghapus rank tidak mengubah rank user yang sudah memilikinya | Tampilan rank buatan admin kurang rapi. | Rendah |
 | A8 | Daget: tidak ada batal/ubah setelah dibuat; hadiah tidak ada di model data (hanya judul) | Fitur minimal. | Rendah |
@@ -74,7 +74,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | Donasi | src/handlers/donasi/donasi.js | P3 | verified | donasi.test.js (35). Data lama perlu dikoreksi (D3) |
 | Cari tag | src/commands/search.js | P3 | verified | search-tag.test.js (28). Mati secara default (`feature_tagging_enabled`) |
 | Panel admin bot (laporan, broadcast, statistik, user, ban, rank CRUD, rate limit, feature flag, referral, iklan) | src/commands/admin.js, src/handlers/admin/* | P2 | verified | admin-panel/reports/broadcast/stats/rank-crud/user-detail.test.js. Perlu uji nyata: B8; A4 |
-| Panel admin web | src/routes/admin.js, views/* | P3 | partial | Login/sesi/CSRF/pembatas (server.test.js), statistik + chat + reports + navigasi dites. Users/confessions/donations/settings baru dirender; `POST /admin/settings`: A5 |
+| Panel admin web | src/routes/admin.js, views/* | P3 | verified | server.test.js (login/sesi/CSRF/pembatas), admin-web-nav.test.js, admin-web-write.test.js (24: settings, suspend/activate, Users/Confessions/Donations). Perlu uji nyata: B6 |
 | `src/commands/database.js` (fasad `Database.*`) | src/commands/database.js | P3 | verified (tidak langsung) | Dipakai luas dan tercakup test fitur; banyak alias tak terpakai: A6 |
 | `src/utils/keyboard.js`, `test.js` | - | P3 | dead | A6 / C4 |
 
@@ -641,3 +641,17 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **Perilaku baru yang perlu diketahui**: admin yang sedang menulis menfess lalu menekan tombol admin kehilangan draf menfess (dan sebaliknya) — sama seperti user biasa.
 - **Test**: `tests/features/admin-input-state.test.js` (17; 11 di antaranya gagal pada kode lama: kedaluwarsa, pembatalan oleh perintah, tabrakan dengan menfess, restart, pencarian, draf broadcast). Suite lulus di mode biasa dan `TEST_SCHEMA_SOURCE=sync`.
 - **Masih di memori (disengaja)**: `pendingReport` (hanya data antar-klik tombol, tanpa teks), cache `showme`, `scheduledTimers` daget, `FailureLimiter` login.
+
+## Panel admin web: aksi tulis (A5)
+
+- **Dites** (`tests/features/admin-web-write.test.js`, 24 test; 6 gagal pada kode lama): memakai `createApp` asli dengan login bcrypt, token CSRF, dan sesi MySQL.
+  - `POST /admin/settings`: ditolak tanpa login (redirect) dan tanpa CSRF (403); menyimpan mode pemeliharaan, pesan, dan saklar ke DB **dan** cache `configService` (efek langsung ke bot); halaman menampilkan nilai tersimpan dan meng-escape pesan; saklar dicentang lalu dilepas menjadi `0`; saklar yang tidak ada di form tidak disentuh; kegagalan DB menghasilkan 500 bersih tanpa mengubah cache.
+  - Suspend/activate: ban permanen tercatat (`banned_by` NULL), `users.is_active` ikut berubah, klik ganda tetap satu ban aktif, activate menutup ban, status di halaman Users ikut berubah, id bukan angka 400, tanpa login/CSRF ditolak.
+  - Users/Confessions/Donations: data tampil, paginasi 20 per halaman, `?page` tidak valid jatuh ke halaman pertama, teks berisi HTML di-escape.
+- **Bug ditemukan dan diperbaiki** (`src/routes/admin.js`):
+  1. `POST /settings` menulis **key `bot_config` apa pun** yang dikirim lewat `all_features[]` (mis. key lain atau `maintenance_mode_message`). Sekarang hanya `WEB_FEATURE_KEYS` (daftar tetap).
+  2. Field `maintenance_mode_message` hilang atau bukan teks menyebabkan 500 (`undefined` ke MySQL) dan array/objek ikut tertulis. Sekarang diabaikan (pesan lama bertahan); pesan dipotong 500 karakter dan di-trim.
+  3. Suspend/activate user yang tidak ada membuat baris `user_bans` yatim. Sekarang 404.
+- **Tambahan kecil**: halaman Settings sekarang menampilkan semua saklar walau belum ada barisnya di `bot_config` (bisa dinyalakan dari web) dan menambah `feature_watch_ad_enabled` yang sebelumnya hanya ada di panel bot.
+- **Belum**: tidak ada tombol hapus/ubah rank dari web (tidak pernah ada); uji nyata di HTTPS: B6.
+

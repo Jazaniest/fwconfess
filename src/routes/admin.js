@@ -187,14 +187,18 @@ router.get('/statistics', async (req, res) => {
     });
 });
 
+// Saklar fitur yang boleh diubah dari web (daftar tetap: form tidak boleh menulis key bot_config sembarang).
+export const WEB_FEATURE_KEYS = [
+    'feature_leaderboard_enabled', 'feature_achievements_enabled',
+    'feature_superhit_enabled', 'feature_rank_purchase_enabled', 'feature_tagging_enabled',
+    'feature_referral_enabled', 'feature_referral_rank_restriction_enabled', 'feature_watch_ad_enabled',
+];
+export const MAINTENANCE_MESSAGE_MAX = 500;
+
 router.get('/settings', async (req, res) => {
-    const keys = [
-        'maintenance_mode_enabled', 'maintenance_mode_message',
-        'feature_leaderboard_enabled', 'feature_achievements_enabled',
-        'feature_superhit_enabled', 'feature_rank_purchase_enabled', 'feature_tagging_enabled',
-        'feature_referral_enabled', 'feature_referral_rank_restriction_enabled'
-    ];
-    const configs = await ConfigRepo.getConfigs(keys);
+    const stored = await ConfigRepo.getConfigs(['maintenance_mode_enabled', 'maintenance_mode_message', ...WEB_FEATURE_KEYS]);
+    // Saklar yang belum punya baris di bot_config tetap tampil (nonaktif), agar bisa dinyalakan dari web.
+    const configs = { ...Object.fromEntries(WEB_FEATURE_KEYS.map(k => [k, '0'])), ...stored };
     res.render('settings', {
         nav: activeNav('/admin/settings'),
         title: 'Bot Settings',
@@ -204,15 +208,16 @@ router.get('/settings', async (req, res) => {
 
 router.post('/settings', async (req, res) => {
     try {
-        const { maintenance_mode_message, all_features } = req.body;
-        await configService.set('maintenance_mode_message', maintenance_mode_message);
-        const maintenanceEnabled = req.body.maintenance_mode_enabled ? '1' : '0';
-        await configService.set('maintenance_mode_enabled', maintenanceEnabled);
-        if (all_features && Array.isArray(all_features)) {
-            for (const key of all_features) {
-                const isEnabled = req.body[key] ? '1' : '0';
-                await configService.set(key, isEnabled);
-            }
+        const body = req.body ?? {};
+        // Pesan hanya diubah bila dikirim sebagai teks (field hilang / bukan string = tidak diubah, bukan 500).
+        if (typeof body.maintenance_mode_message === 'string') {
+            await configService.set('maintenance_mode_message', body.maintenance_mode_message.trim().slice(0, MAINTENANCE_MESSAGE_MAX));
+        }
+        await configService.set('maintenance_mode_enabled', body.maintenance_mode_enabled ? '1' : '0');
+        // all_features[] = saklar yang ada di form; yang tidak dicentang tidak terkirim -> dimatikan.
+        const submitted = [].concat(body.all_features ?? []);
+        for (const key of WEB_FEATURE_KEYS) {
+            if (submitted.includes(key)) await configService.set(key, body[key] ? '1' : '0');
         }
         res.redirect('/admin/settings');
     } catch (error) {
@@ -226,6 +231,8 @@ router.post('/users/:telegram_id/suspend', async (req, res) => {
     const { telegram_id } = req.params;
     if (!/^\d+$/.test(telegram_id)) return res.status(400).send('telegram_id tidak valid.');
     try {
+        // User tidak dikenal: jangan membuat baris ban yatim.
+        if (!(await UserRepo.getUserById(telegram_id))) return res.status(404).send('User tidak ditemukan.');
         await BanRepo.banUser(telegram_id);
         res.redirect('/admin/users');
     } catch (error) {
@@ -237,6 +244,7 @@ router.post('/users/:telegram_id/activate', async (req, res) => {
     const { telegram_id } = req.params;
     if (!/^\d+$/.test(telegram_id)) return res.status(400).send('telegram_id tidak valid.');
     try {
+        if (!(await UserRepo.getUserById(telegram_id))) return res.status(404).send('User tidak ditemukan.');
         await BanRepo.unbanUser(telegram_id);
         res.redirect('/admin/users');
     } catch (error) {
