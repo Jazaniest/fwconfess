@@ -9,7 +9,8 @@
     "test:cov": "vitest --run --coverage",
     "hash-password": "node -e \"const bcrypt=require('bcrypt'); bcrypt.hash(process.argv[1], 10).then(console.log)\"",
     "db:check": "node scripts/db-sync.js",
-    "db:sync": "node scripts/db-sync.js --apply"
+    "db:sync": "node scripts/db-sync.js --apply",
+    "env:check": "node scripts/check-env.js"
   },
   "keywords": [],
   "author": "jzxyzx",

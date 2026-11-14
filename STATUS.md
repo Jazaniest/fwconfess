@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **36 file / 1028 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **37 file / 1078 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -10,7 +10,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | # | Pekerjaan | Mengapa | Prioritas |
 |---|---|---|---|
 | A1 | ~~Migrasi produksi resmi~~ **SELESAI (belum dijalankan di produksi)**: `npm run db:check` membandingkan DB dengan yang dibutuhkan kode dan `npm run db:sync` menambahkan yang kurang (aditif, idempoten, tanpa DROP/DELETE). Spesifikasi di `src/db/schema-spec.js`. Lihat "Sinkronisasi skema". | Yang tersisa adalah menjalankannya di produksi (D2) setelah backup. | **Jalankan** |
-| A2 | `.env.example` + validasi env saat start (`BOT_TOKEN`, `TARGET_CHANNEL_ID`, `DISCUSSION_GROUP_ID`, `TRAKTEER_*`, `ADMIN_ID`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`, `AD_*`, `APP_URL`, `BOT_MODE`, `BOT_WEBHOOK_URL`, opsional `CHANNEL_URL`, `GROUP_URL`, `TRUST_PROXY`, `BROADCAST_DELAY_MS`). | Salah satu env kosong baru ketahuan saat fitur dipakai. | Tinggi |
+| A2 | ~~`.env.example` + validasi env saat start~~ **SELESAI**: `.env.example` (semua variabel yang dibaca kode, dijaga test), `src/config/env.js` (validasi), `npm run env:check`, dan `main()` menolak start bila ada variabel WAJIB yang kosong/salah. Lihat "Konfigurasi .env". | Sisa: **perbaiki `.env` Anda sendiri** (lihat hasil `npm run env:check`). | **Jalankan** |
 | A3 | Penyimpanan sesi di MySQL/Redis (sesi admin web, sesi Telegraf, alur teks, pembatas login) | Semuanya di memori: restart bot menghapus alur yang berjalan dan sesi admin; tidak aman bila lebih dari satu instance. | Sedang |
 | A4 | `adminInputState` (panel admin bot) tanpa kedaluwarsa dan tidak ikut `flowGuard`; state pencarian user tetap tersimpan | Teks admin berikutnya bisa tertelan alur lama. | Sedang |
 | A5 | Panel admin web: halaman users, confessions, donations, settings baru dites sebatas bisa dirender; `POST /admin/settings` belum dites | Aksi tulis di web belum terbukti. | Sedang |
@@ -44,7 +44,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | C5 | Sinkronkan data lama | Lihat D2 (koreksi donasi) dan nasib daget lama yang `draw_at`-nya mungkin bergeser. |
 
 ### D. Urutan di produksi (belum dijalankan)
-1. Backup DB. 2. `npm run db:check` (hanya menampilkan selisih), baca hasilnya, lalu `npm run db:sync`. Ini sudah mencakup isi `migrations/003` (`showme_requests`) dan `004` (kolom reveal) serta semua tabel/kolom lain yang kurang; `migrations/001-004` tidak perlu dijalankan terpisah. 3. Koreksi donasi lama: `SELECT id, quantity, price, total_amount FROM donations WHERE quantity > 1;` lalu `UPDATE donations SET total_amount = price WHERE quantity > 1;` (karena `price` Trakteer = total). 4. Cek tipe `confessions.status` (bila ENUM, penandaan `deleted` oleh laporan gagal diam-diam). 5. Isi env (A2). 6. Deploy, lalu jalankan daftar B.
+1. Backup DB. 2. `npm run db:check` (hanya menampilkan selisih), baca hasilnya, lalu `npm run db:sync`. Ini sudah mencakup isi `migrations/003` (`showme_requests`) dan `004` (kolom reveal) serta semua tabel/kolom lain yang kurang; `migrations/001-004` tidak perlu dijalankan terpisah. 3. Koreksi donasi lama: `SELECT id, quantity, price, total_amount FROM donations WHERE quantity > 1;` lalu `UPDATE donations SET total_amount = price WHERE quantity > 1;` (karena `price` Trakteer = total). 4. Cek tipe `confessions.status` (bila ENUM, penandaan `deleted` oleh laporan gagal diam-diam). 5. Isi env: salin `.env.example`, isi, lalu `npm run env:check` (harus tanpa masalah WAJIB). 6. Deploy, lalu jalankan daftar B.
 
 ## 2. Tabel fitur
 
@@ -594,3 +594,15 @@ Verifikasi:
 - `tests/global-setup.js` kini SELALU membuat ulang `menfess_bot_test` kosong sebelum test (hanya host lokal), sehingga tidak ada sisa dari mode lain.
 Belum diverifikasi: dijalankan terhadap DB produksi sungguhan (bentuknya tidak diketahui; README memuat DDL bergaya lama yang tidak memuat `rank_confession_limits`, `donations`, `dagetan`, dst.). Jalankan `npm run db:check` di salinan produksi dulu; bila hasilnya tidak sesuai harapan, kirimkan outputnya.
 Catatan: `migrations/001-004` tetap ada sebagai riwayat; `db:sync` tidak mencatat versi (idempoten berdasarkan isi skema, bukan nomor migrasi).
+
+## Konfigurasi .env (A2)
+Dibuat: `.env.example`, `src/config/env.js` (`validateEnv`/`assertEnv`), `scripts/check-env.js`, perintah `npm run env:check`. `server.js` `main()` memanggil `assertEnv` paling awal (sebelum DB/Telegram). Test: `tests/features/env.test.js` (48) + 2 di `server-main.test.js`. Suite penuh 37 file / 1078 test lulus.
+- **WAJIB** (start dibatalkan dengan daftar SEMUA masalah sekaligus): `BOT_TOKEN`, `ADMIN_ID`, `TARGET_CHANNEL_ID` (format `-100...`), `DISCUSSION_GROUP_ID`, `DB_HOST`, `DB_USER`, `DB_NAME` (kecuali NODE_ENV=test); format `PORT`, `BOT_MODE` (polling/webhook), dan `BOT_WEBHOOK_URL` https pada mode webhook.
+- **Peringatan** (bot jalan, fitur mati/berisiko): `TRAKTEER_WEBHOOK_SECRET` kosong (semua webhook ditolak), `TRAKTEER_URL` kosong/tidak valid (tombol bayar hilang), `SESSION_SECRET` kosong/pendek, login admin web (`ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH` kosong atau hash bukan bcrypt), pasangan `AD_WEBSITE_URL`/`AD_CALLBACK_SECRET`, `CHANNEL_URL`/`GROUP_URL`/`BROADCAST_DELAY_MS` salah format.
+- Nilai variabel TIDAK pernah dicetak (token/secret aman di log).
+- Test penjaga: setiap variabel yang dibaca kode HARUS ada di `.env.example` dan sebaliknya; `.env.example` tidak boleh berisi rahasia sungguhan.
+**Temuan pada `.env` pemilik (hasil `npm run env:check`, tanpa mencetak nilai):**
+1. `SESSION_SECRET` belum diisi -> secret acak sementara, sesi admin web hilang tiap restart.
+2. `ADMIN_PASSWORD_HASH` belum diisi dan `.env` masih memakai `ADMIN_PASSWORD` (teks biasa) yang TIDAK dipakai kode -> login panel admin web saat ini selalu "Server configuration error". Perbaikan: `npm run hash-password -- "kata-sandi"`, isi `ADMIN_PASSWORD_HASH='$2b$10$...'` (tanda petik tunggal), lalu hapus `ADMIN_PASSWORD` dari `.env`.
+3. `.env` memuat komentar lama bertema `SUPABASE_*` (tidak dipakai kode); aman dihapus.
+Terbuka (ditemukan saat A2): `processReferralRewards` mengkredit koin (`addCoins`, transaksinya sendiri) lalu mencatat `referral_payouts` sebagai langkah terpisah. Bila proses mati di antara keduanya, pemeriksaan "pembelian pertama" (`referral_payouts`) menganggap reward belum cair dan koin bisa dikredit dua kali pada percobaan berikutnya. Perbaikan yang disarankan: kredit + catat payout dalam satu transaksi DB.

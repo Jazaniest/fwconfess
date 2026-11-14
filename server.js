@@ -6,6 +6,7 @@ import { startBot } from './src/bot.js';
 import { createApp } from './src/app.js';
 import { db } from './src/services/db.js';
 import { createGracefulShutdown } from './src/utils/shutdown.js';
+import { assertEnv } from './src/config/env.js';
 
 dotenv.config();
 
@@ -20,6 +21,9 @@ let server;
  * @param {object} [opts.env]
  */
 export async function main({ listen = process.env.NODE_ENV !== 'test', env = process.env } = {}) {
+  // Gagal cepat dengan daftar lengkap masalah .env (sebelum menyentuh DB atau Telegram)
+  assertEnv(env);
+
   bot = await startBot();
 
   // Mode webhook: middleware Telegraf harus dipasang pada app (createWebhook juga memanggil setWebhook).

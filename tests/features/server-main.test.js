@@ -76,7 +76,7 @@ describe('server.js main()', () => {
   });
 
   it('mode webhook tanpa BOT_WEBHOOK_URL: gagal dengan pesan jelas', async () => {
-    await expect(main({ listen: true, env: baseEnv({ BOT_MODE: 'webhook', BOT_WEBHOOK_URL: '' }) })).rejects.toThrow(/BOT_WEBHOOK_URL is required/);
+    await expect(main({ listen: true, env: baseEnv({ BOT_MODE: 'webhook', BOT_WEBHOOK_URL: '' }) })).rejects.toThrow(/BOT_WEBHOOK_URL belum diisi/); // dicegat validator .env sebelum startBot
   });
 
   it('port sudah dipakai: main() ditolak (EADDRINUSE) alih-alih crash tanpa konteks', async () => {
@@ -95,6 +95,19 @@ describe('server.js main()', () => {
     fakeBot.launch.mockReset().mockImplementation(() => Promise.reject(new Error('401 Unauthorized')));
     track(await main({ listen: true, env: baseEnv() }));
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+  });
+
+  it('.env tidak valid: main() gagal CEPAT dengan daftar semua masalah, tanpa memanggil startBot (tidak menyentuh DB/Telegram)', async () => {
+    const env = baseEnv({ BOT_TOKEN: '', ADMIN_ID: 'bukan-angka', TARGET_CHANNEL_ID: '@kanal' });
+    await expect(main({ listen: false, env })).rejects.toThrow(/Konfigurasi \.env tidak valid \(3 masalah\)/);
+    await expect(main({ listen: false, env })).rejects.toThrow(/BOT_TOKEN belum diisi/);
+    expect(startBot).not.toHaveBeenCalled();
+  });
+
+  it('peringatan .env dicetak tetapi tidak menghentikan start', async () => {
+    const { app } = await main({ listen: false, env: baseEnv({ TRAKTEER_WEBHOOK_SECRET: '' }) });
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/TRAKTEER_WEBHOOK_SECRET belum diisi/));
+    expect((await request(app).get('/')).status).toBe(200);
   });
 
   it('startBot gagal (mis. BOT_TOKEN hilang): main() ditolak dengan error aslinya', async () => {

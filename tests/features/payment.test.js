@@ -227,8 +227,11 @@ describe('POST /payment/webhook', () => {
     it('pembelian rank pertama: referrer dapat koin (asinkron)', async () => {
       const { app } = makeApp();
       await post(app, rankPayload());
-      await vi.waitFor(async () => expect(await refBalance()).toBe(2));
-      expect(await q('SELECT * FROM referral_payouts')).toHaveLength(1);
+      // Koin dikreditkan dulu, baru payout dicatat (dua langkah terpisah): tunggu keduanya, bukan hanya saldo.
+      await vi.waitFor(async () => {
+        expect(await refBalance()).toBe(2);
+        expect(await q('SELECT * FROM referral_payouts')).toHaveLength(1);
+      });
     });
 
     it('webhook dikirim ulang: reward tidak dobel', async () => {
