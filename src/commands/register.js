@@ -1,6 +1,7 @@
 import { db } from '../services/db.js'
 import { Markup } from 'telegraf'
 import { privateChatOnly } from '../middleware/private-chat-only.js';
+import { startFlow } from '../utils/flow-state.js';
 
 const VALID_GENDERS = ['male', 'female', 'other'];
 const MAX_ORIGIN_LENGTH = 100; // = users.origin VARCHAR(100)
@@ -29,6 +30,7 @@ export default function registerCommand(bot) {
 
       // Simpan status sementara di session
       ctx.session ??= {}
+      startFlow(ctx, 'register') // membatalkan alur lain (menfess, edit origin, daget)
       ctx.session.registration = {
         telegram_id: telegramId,
       }
@@ -65,6 +67,7 @@ export default function registerCommand(bot) {
 
       // Simpan status sementara di session
       ctx.session ??= {}
+      startFlow(ctx, 'register') // membatalkan alur lain (menfess, edit origin, daget)
       ctx.session.registration = {
         telegram_id: telegramId,
       }

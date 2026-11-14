@@ -10,6 +10,7 @@ import {
 } from '../repositories/daget.repo.js';
 import { ALL_RANKS, formatDate, escMd } from '../utils/formatters.js';
 import { isAdmin } from '../middleware/admin-auth.js';
+import { startFlow } from '../utils/flow-state.js';
 
 /** Fisher-Yates shuffle */
 function shuffle(arr) {
@@ -175,6 +176,7 @@ async function initSession(ctx) {
     if (!ctx.session) ctx.session = {};
     let available = await dbGetSelectableRanks();
     if (available.length === 0) available = [...ALL_RANKS]; // tabel rank kosong: daftar bawaan
+    startFlow(ctx, 'daget'); // membatalkan alur lain (menfess, edit origin, registrasi)
     ctx.session.daget = { step: 'title', ranks: [], available };
 }
 

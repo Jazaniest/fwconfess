@@ -9,6 +9,7 @@ import showMeHandler from '../handlers/showme/showme.js';
 import reportHandler from '../handlers/report/report.js';
 import { createConfessionHandler } from '../handlers/confession.handler.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
+import { startFlow, clearTextFlows, pendingOriginEdit } from '../utils/flow-state.js';
 
 
 /**
@@ -63,6 +64,7 @@ export default function confessCommand(bot, targetChannelId, chatManager) {
         }
       }
 
+      startFlow(ctx, 'confess'); // membatalkan alur lain; kedaluwarsa 10 menit
       ctx.session.isWritingConfession = true;
       ctx.session.confessionUser = user;
 
@@ -84,10 +86,14 @@ export default function confessCommand(bot, targetChannelId, chatManager) {
 
   // Command untuk cancel confession
   bot.command('cancel', privateChatOnly(), async (ctx) => {
-    if (ctx.session.isWritingConfession) {
-      delete ctx.session.isWritingConfession;
-      delete ctx.session.confessionUser;
+    // /cancel membatalkan SEMUA alur teks (menfess, edit origin, registrasi, daget), bukan hanya menfess.
+    const hadAny = !!(ctx.session?.isWritingConfession || ctx.session?.textFlow || ctx.session?.daget || ctx.session?.registration || pendingOriginEdit.has(ctx.from.id));
+    const wasConfessing = !!ctx.session?.isWritingConfession;
+    clearTextFlows(ctx);
+    if (wasConfessing) {
       await ctx.reply('❌ Pengiriman menfess dibatalkan.');
+    } else if (hadAny) {
+      await ctx.reply('❌ Proses yang sedang berlangsung dibatalkan.');
     } else {
       await ctx.reply('❌ Tidak ada proses menfess yang sedang berlangsung.');
     }

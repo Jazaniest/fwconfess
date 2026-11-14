@@ -7,7 +7,7 @@ import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
 import { escLegacyMd as mdEscape } from '../utils/formatters.js';
 
-const pendingOriginEdit = new Map();
+import { pendingOriginEdit, startFlow } from '../utils/flow-state.js';
 
 export { pendingOriginEdit };
 
@@ -152,6 +152,7 @@ export async function setGender(ctx, gender) {
 
 export async function askOrigin(ctx) {
   if (!(await requireRegistered(ctx))) return;
+  startFlow(ctx, 'origin'); // membatalkan alur lain (menfess, registrasi, daget)
   pendingOriginEdit.set(ctx.from.id, true);
   await ctx.reply('📍 *Ubah Origin*\n\nKetik asal kamu yang baru.\nKetik `-` jika ingin mengosongkan.', {
     parse_mode: 'Markdown',

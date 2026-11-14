@@ -18,6 +18,7 @@ import searchCommand from './commands/search.js';
 import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
 import watchAdCommand from './commands/watchAd.js';
+import { flowGuard, pendingOriginEdit } from './utils/flow-state.js';
 
 
 dotenv.config();
@@ -28,6 +29,7 @@ dotenv.config();
  */
 export function setupBot(bot) {
   bot.use(session({ defaultSession: () => ({}) }));
+  bot.use(flowGuard()); // alur teks kedaluwarsa 10 menit; perintah "/..." membatalkan alur yang tertinggal
   bot.use(maintenanceMode());
   bot.use(createBanMiddleware());
   bot.use(badgeEnforcer());
@@ -46,29 +48,32 @@ export function setupBot(bot) {
   economyCommand(bot);
   rankCommand(bot);
   watchAdCommand(bot);
-  bot.on('text', handleOriginText);
 
-  // Handler teks global untuk alur percakapan
+  // Handler teks global. Urutan prioritas (hanya SATU alur yang pernah aktif per user, lihat utils/flow-state.js):
+  //  1. chat anonim aktif (teks adalah milik lawan bicara; tidak boleh bocor ke origin/menfess publik)
+  //  2. edit origin  3. registrasi  4. menfess  5. pembuatan daget (admin)
   bot.on('text', async (ctx, next) => {
     // Hanya chat pribadi, dan bukan command: teks di grup / "/perintah" tidak boleh diteruskan ke lawan chat
     if (ctx.chat.type === 'private' && !ctx.message.text.startsWith('/') && await chatManager.isUserInChat(ctx.from.id)) {
-        return chatManager.sendAnonymousMessage(ctx, ctx.from.id, ctx.message.text);
+      return chatManager.sendAnonymousMessage(ctx, ctx.from.id, ctx.message.text);
     }
+
+    if (pendingOriginEdit.has(ctx.from.id) && ctx.chat.type === 'private') {
+      return handleOriginText(ctx, next);
+    }
+
     if (ctx.session?.registration?.gender && !ctx.session?.registration?.done) {
       return register.handleRegisterText(ctx, next);
     }
 
-    // 2. Proses confession
     if (confess.isUserPending(ctx)) {
       return confess.handleConfessText(ctx, next);
     }
 
-    // 3. Proses daget session
     if (daget.isUserInDagetSession(ctx)) {
       const handled = await daget.handleDagetText(ctx);
       if (handled) return;
     }
-    // Edit origin sudah ditangani oleh bot.on('text', handleOriginText) di atas.
     return next();
   });
 

@@ -9,7 +9,7 @@ Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `un
 | /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | verified | 36 test di tests/features/start.test.js. Lihat "Verifikasi /start" |
 | Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | verified | 23 test di tests/features/register.test.js lulus (alur penuh, input bermasalah, kode referral dari /start). Lihat "Verifikasi registrasi". Produksi: kolom `users.referrer_id` harus ada |
 | Kirim menfess (btn_confess, /menfess, /cancel) | src/commands/confess.js:37,86; start.js:94 | DB, channel Telegram | P1 | verified | Tombol -> teks -> DB -> grup diskusi -> channel -> tombol, diuji 50 test (tests/features/confess.test.js, tests/repositories/confession.repo.test.js) dengan Telegram di-stub. Belum diuji: command `/menfess` (start.js:94), pengiriman ke Telegram asli. Pertanyaan terbuka 1-5 dan 7 sudah diputuskan & diperbaiki (lihat "Keputusan menfess"); #6 (escape Markdown) dites manual oleh pemilik, belum dikonfirmasi |
-| Router teks global (chat/register/confess/profil) | src/bot.js setupBot | DB | P1 | verified | Prioritas: edit origin > chat anonim > registrasi > menfess > daget. Lihat "Verifikasi rakitan bot". Daget masih broken |
+| Router teks global (chat/register/confess/profil) | src/bot.js setupBot; src/utils/flow-state.js | DB | P1 | verified | bot-router.test.js + text-router.test.js (20 test, 7 gagal di kode lama). Prioritas: chat anonim > edit origin > registrasi > menfess > daget; satu alur aktif, kedaluwarsa 10 menit. Lihat "Verifikasi router teks" |
 | Komentar menfess | src/handlers/comment/comment.js:156 | DB, grup diskusi | P1 | verified (sebagian) | 13 test di tests/features/comment.test.js lulus; lint `no-unreachable` (catch di stub `findConfessionAuthor`/`getCommentStats`) diperbaiki. Lihat "Verifikasi komentar". Belum diuji di Telegram asli (format URL) |
 | Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | verified | 51 test di tests/features/showme.test.js lulus. Tombol dari menfess kini memakai channel_message_id. Lihat "Verifikasi Show Me" & "Keputusan Show Me" |
 | Lapor konten | src/handlers/report/report.js | DB | P2 | verified | 23 test di tests/features/report.test.js (9 gagal di kode lama). Lihat "Verifikasi lapor konten". Sisi admin dites di admin-reports.test.js |
@@ -530,3 +530,16 @@ Terbuka:
 2. `src/utils/keyboard.js` (dead) masih memuat tautan channel/grup tertanam.
 3. Keanggotaan hanya diperiksa pada /start, /menfess, dan edit profil; fitur lain (hit me, show me, daget, rank, top up) tidak mewajibkan keanggotaan.
 4. Urutan middleware global (`maintenance -> ban -> badge`) tidak mengecek keanggotaan; pengecekan dilakukan per perintah.
+
+## Verifikasi router teks (alur input teks)
+Test: `tests/features/text-router.test.js` (20 test; `setupBot()` asli + MySQL test) dan `bot-router.test.js` (sebelumnya). Suite penuh: 35 file / 1013 test lulus; lint 0 error.
+Bug yang diperbaiki (modul baru `src/utils/flow-state.js`):
+- **Menfess "menggantung" terbit sendiri:** `ctx.session.isWritingConfession` tidak pernah kedaluwarsa (sesi di memori). User yang menekan "Kirim Menfess" lalu pergi: teks APA PUN yang ia ketik berikutnya (berjam-jam/berhari-hari kemudian: judul daget, balasan, obrolan) diterbitkan sebagai menfess publik di channel. Kini semua alur teks kedaluwarsa setelah 10 menit.
+- **Beberapa alur aktif sekaligus:** menekan "Kirim Menfess" lalu "Ubah Origin" (atau "Buat Daget"), teks masuk ke alur yang kebetulan lebih dulu dalam urutan handler (menfess menang atas daget -> judul daget terbit publik). Kini "yang terakhir menang": memulai alur (menfess, edit origin, registrasi, daget) membatalkan alur lain.
+- **Perintah tidak membatalkan alur:** `/profile`, `/start`, dst. kini membatalkan alur yang tertinggal (middleware `flowGuard`); `/cancel` membatalkan SEMUA alur (sebelumnya hanya menfess, jawabannya "tidak ada proses" walau sedang edit origin).
+- **Edit origin mendahului chat anonim:** handler edit origin dipasang sebelum router sehingga pesan pribadi untuk lawan chat bisa tersimpan sebagai `origin` (tampil publik di menfess berikutnya) bila tombol "Ubah Origin" pernah ditekan. Kini chat anonim aktif selalu didahulukan; urutan prioritas dipusatkan di satu router.
+- `pendingOriginEdit` pindah ke `flow-state.js` (diekspor ulang dari profile.handler.js).
+Terbuka:
+1. Alur admin lain (`adminInputState` di panel admin, draf broadcast) memiliki mekanisme sendiri (broadcast kedaluwarsa 10 menit; `adminInputState` belum) dan tidak ikut dibatalkan oleh `flowGuard`.
+2. Sesi Telegraf berada di memori: restart bot menghapus semua alur yang sedang berjalan (user harus menekan tombol lagi).
+3. Teks yang diketik saat TIDAK ada alur apa pun diabaikan tanpa balasan (tidak ada petunjuk "ketik /start").
