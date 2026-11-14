@@ -110,6 +110,8 @@ export async function recordActionSent(telegramId, actionType) {
   );
 }
 
+// PERHATIAN: jangan panggil dengan nilai bawaan dari job; masa simpan harus mencakup jendela rate limit yang
+// dikonfigurasi dan statistik 24 jam/top (lihat jobs/rate-limit-cleanup.js).
 export async function cleanupOldRateLimits(windowMs = 8 * 60 * 60 * 1000) {
   const windowSec = Math.floor(windowMs / 1000);
   const [result] = await db.query(

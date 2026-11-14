@@ -15,6 +15,7 @@ import { badgeEnforcer } from './middleware/badge-enforcer.js';
 import leaderboardCommand from './commands/leaderboard.js';
 import schedule from 'node-schedule';
 import { runWeeklyReset } from './jobs/weekly-reset.js';
+import { runRateLimitCleanup } from './jobs/rate-limit-cleanup.js';
 import searchCommand from './commands/search.js';
 import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
@@ -85,6 +86,7 @@ export function setupBot(bot, { sessionStore = createTelegrafSessionStore() } = 
 
 export const WEEKLY_RESET_CRON = '1 0 * * 1';
 export const SESSION_CLEANUP_CRON = '*/30 * * * *';
+export const RATE_LIMIT_CLEANUP_CRON = '30 3 * * *'; // harian 03:30 (zona waktu server)
 
 export const BOT_COMMANDS = [
   { command: 'start', description: 'Mulai bot' },
@@ -137,6 +139,10 @@ export async function startBot({ bot: injected } = {}) {
   // Bersihkan sesi kedaluwarsa (bot + panel admin web) di tabel bot_sessions: sekali saat start, lalu tiap 30 menit.
   cleanupExpiredSessions();
   schedule.scheduleJob(SESSION_CLEANUP_CRON, () => cleanupExpiredSessions());
+
+  // Pangkas action_rate_limits (satu baris per aksi) agar tidak tumbuh tanpa batas: sekali saat start, lalu harian.
+  runRateLimitCleanup();
+  schedule.scheduleJob(RATE_LIMIT_CLEANUP_CRON, () => runRateLimitCleanup());
 
   // Pembersihan sesi chat & request hit me dijalankan tiap 5 menit oleh setupCleanup()
   // di src/commands/hitme.js. Penghentian bot saat SIGINT/SIGTERM ditangani server.js.

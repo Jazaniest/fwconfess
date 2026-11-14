@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **41 file / 1224 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **42 file / 1237 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -663,7 +663,7 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **`Database.*` (`src/commands/database.js`)**: 32 alias tak terpakai dan seluruh ekspor daget dihapus (`handlers/daget.js` sudah mengimpor `daget.repo.js` langsung).
 - **Fungsi repo tak terpakai dihapus**: `getActiveBansCount`, `getRecentReports`, `getConfessionLimitByRank`, `getTotalDonationCountByUserId`, `incrementFreeMenfessBalance`, `deleteRankLimit` (versi tanpa pengecekan; yang dipakai `deleteRankLimitIfUnused`), `dbMarkDagetDrawn` dan `dbSaveDagetWinners` (tidak atomik; yang dipakai `dbDrawDaget`).
 - **Sengaja dibiarkan**:
-  - `cleanupOldRateLimits`, `getLastConfessionTime`, `recordConfessionSent` (ada test, tidak dipanggil produksi). **Catatan**: `cleanupOldRateLimits` tidak dijadwalkan di mana pun, jadi `action_rate_limits` hanya bertambah; tidak mendesak, bisa jadi item baru bila tabel membesar.
+  - `cleanupOldRateLimits`, `getLastConfessionTime`, `recordConfessionSent` (ada test, tidak dipanggil produksi). **Catatan**: `cleanupOldRateLimits` tidak dijadwalkan di mana pun, jadi `action_rate_limits` hanya bertambah. **Sudah dijadwalkan** (lihat "Pangkas `action_rate_limits`").
   - `dbGetDagetWinners`, `spendCoinsAndRun`, `REQUEST_EXPIRY_HOURS`.
   - Tabel lama di DB (`chat_sessions`, `anonymous_messages`, `reveal_status`, `sessions`): **tidak disentuh**, hanya kodenya yang dihapus.
   - Fasad `Database` tetap ada (25 pemanggil); menghapusnya butuh mengubah impor di file-file itu.
@@ -715,3 +715,12 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **`handlerTimeout` Telegraf (90 dtk)**: ditelaah, tidak perlu kode. Broadcast sudah berjalan di latar belakang; undian daget dan reset mingguan berjalan dari timer/cron, bukan handler update. Tidak ada handler update lain yang mendekati 90 dtk. Jika kelak ada, `bot.catch` hanya mencatat galatnya; handler tetap berjalan sampai selesai.
 - **Test**: `hitme.test.js` 51 -> 56 test (balapan kedua arah, yang kalah balapan, `createChatSession` menolak pihak yang sibuk, klik ganda approve). Stabil 3x berturut-turut.
 - Tanpa perubahan skema; tidak perlu `db:sync`. Bila sebelumnya sudah ada user dengan dua chat aktif di DB asli, keduanya tetap ada sampai berakhir/kedaluwarsa (job 1 jam); perbaikan ini mencegah kejadian baru.
+
+## Pangkas `action_rate_limits` (tindak lanjut A6)
+
+- **Masalah**: satu baris per menfess/Hit Me/Show Me, tidak pernah dihapus (`cleanupOldRateLimits` ada tetapi tidak dijadwalkan).
+- **Perbaikan**: `src/jobs/rate-limit-cleanup.js` (`runRateLimitCleanup`, tidak pernah melempar) dijadwalkan di `startBot`: sekali saat start lalu harian pukul 03:30 menurut zona waktu server (`RATE_LIMIT_CLEANUP_CRON = '30 3 * * *'`).
+- **Masa simpan 30 hari** (`max(30 hari, 2x confession_window_hours)`). SENGAJA bukan 8 jam bawaan `cleanupOldRateLimits`: tabel ini juga dibaca untuk (a) jendela rate limit yang bisa diubah admin, (b) statistik "user aktif 24 jam", (c) "Top pengirim" di panel admin. Memangkas 8 jam akan merusak (b) dan (c) serta jendela yang lebih panjang dari 8 jam.
+- **Efek samping yang perlu diketahui**: "Top pengirim menfess / Hit Me / Show Me" di panel admin sebelumnya menghitung SEMUA baris (sejak awal); kini berarti **30 hari terakhir** (baris lama dipangkas). Counter all-time tetap ada di `users.confession_count`. Bila ingin top all-time, simpan agregat terpisah (belum dibuat).
+- **Test**: `tests/features/rate-limit-cleanup.test.js` (batas masa simpan, jendela besar tidak terpotong, statistik 24 jam/top/jendela 8 jam utuh, DB gagal tidak melempar); `server.test.js` memeriksa jadwal ketiga.
+- Tanpa perubahan skema; cukup restart bot. Pemangkasan pertama terjadi saat start.
