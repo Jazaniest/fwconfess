@@ -21,7 +21,7 @@ export function clearOriginEdit(ctx) {
 
 export const FLOW_TTL_MS = 10 * 60 * 1000;
 
-export const FLOWS = ['confess', 'origin', 'register', 'daget'];
+export const FLOWS = ['confess', 'origin', 'register', 'daget', 'admin'];
 
 /** Batalkan semua alur teks user ini, kecuali `except`. */
 export function clearTextFlows(ctx, except = null) {
@@ -34,6 +34,10 @@ export function clearTextFlows(ctx, except = null) {
     if (except !== 'register' && s.registration && !s.registration.done) delete s.registration;
     if (except !== 'daget') delete s.daget;
     if (except !== 'origin') delete s.originEdit;
+    if (except !== 'admin') {
+      delete s.adminInput;
+      delete s.adminBroadcast;
+    }
   }
   if (s && (!except || s.textFlow?.name !== except)) delete s.textFlow;
 }
@@ -54,6 +58,40 @@ export function expireStaleFlow(ctx, now = Date.now()) {
 }
 
 /**
+ * Input teks panel admin bot (ban, setelan, rank, cari user, ...) disimpan di sesi sebagai
+ * ctx.session.adminInput = { state, at }. Antarmuka mirip Map (get/has/set/delete) agar handler lama
+ * tetap bisa dipakai; kunci user diabaikan karena sesi sudah per user.
+ * Menyimpan state = memulai alur 'admin' (membatalkan alur lain); kedaluwarsa setelah FLOW_TTL_MS tanpa aktivitas.
+ */
+export function adminInput(ctx) {
+  const s = ctx.session;
+  const read = () => {
+    const entry = s?.adminInput;
+    if (!entry) return undefined;
+    if (Date.now() - entry.at > FLOW_TTL_MS) {
+      delete s.adminInput;
+      return undefined;
+    }
+    return entry.state;
+  };
+  return {
+    get: () => read(),
+    has: () => read() !== undefined,
+    set(_userId, state) {
+      if (!s) return this;
+      startFlow(ctx, 'admin');
+      delete s.adminBroadcast;
+      s.adminInput = { state, at: Date.now() };
+      return this;
+    },
+    delete() {
+      if (s) delete s.adminInput;
+      return true;
+    },
+  };
+}
+
+/**
  * Buang sisa alur yang sudah selesai (registrasi `done`, penanda `textFlow` tanpa alur aktif) agar sesi
  * kembali kosong ({}) dan tidak menyisakan baris di tabel bot_sessions.
  */
@@ -61,7 +99,7 @@ export function pruneFinishedFlows(ctx) {
   const s = ctx.session;
   if (!s) return;
   if (s.registration?.done) delete s.registration;
-  if (s.textFlow && !(s.isWritingConfession || s.registration || s.daget || s.originEdit)) delete s.textFlow;
+  if (s.textFlow && !(s.isWritingConfession || s.registration || s.daget || s.originEdit || s.adminInput || s.adminBroadcast)) delete s.textFlow;
 }
 
 /** Middleware Telegraf: kedaluwarsa + pembatalan oleh perintah, dijalankan sebelum handler teks. */

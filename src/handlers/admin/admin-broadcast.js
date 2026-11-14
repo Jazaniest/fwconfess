@@ -5,14 +5,13 @@
  * antar pesan agar tidak kena batas Telegram) -> laporan hasil.
  */
 import * as BroadcastRepo from '../../repositories/broadcast.repo.js';
+import { startFlow, FLOW_TTL_MS } from '../../utils/flow-state.js';
 
 const TARGET_LABEL = { all: '👥 Semua User', active: '✅ User Aktif', banned: '🚫 User Banned' };
 const MAX_TEXT = 4096; // batas Telegram
 const MIN_TEXT = 5;
-const PENDING_TTL_MS = 10 * 60 * 1000; // draf yang dibiarkan > 10 menit dibuang
 const MAX_RETRIES_429 = 3;
 
-const pendingBroadcasts = new Map(); // adminId → { step, target?, text?, at }
 let running = null; // Promise broadcast yang sedang berjalan (hanya satu pada satu waktu)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,19 +20,30 @@ const delayMs = () => {
   return Number.isFinite(n) && n >= 0 ? n : 40; // ~25 pesan/detik (batas Telegram ~30/detik)
 };
 
-function setPending(adminId, data) {
-  pendingBroadcasts.set(adminId, { ...data, at: Date.now() });
+/**
+ * Draf broadcast disimpan di sesi admin (ctx.session.adminBroadcast = { step, target?, text?, at }): ikut
+ * tersimpan di MySQL, dibatalkan oleh perintah "/..." dan alur teks lain (flowGuard), dan kedaluwarsa
+ * setelah FLOW_TTL_MS (10 menit) tanpa aktivitas.
+ */
+function setPending(ctx, data) {
+  startFlow(ctx, 'admin'); // membatalkan alur teks lain; menandai alur admin aktif
+  delete ctx.session.adminInput;
+  ctx.session.adminBroadcast = { ...data, at: Date.now() };
 }
 
 /** Draf milik admin bila masih berlaku; draf kedaluwarsa dihapus. */
-function getPending(adminId) {
-  const p = pendingBroadcasts.get(adminId);
+function getPending(ctx) {
+  const p = ctx.session?.adminBroadcast;
   if (!p) return null;
-  if (Date.now() - p.at > PENDING_TTL_MS) {
-    pendingBroadcasts.delete(adminId);
+  if (Date.now() - p.at > FLOW_TTL_MS) {
+    delete ctx.session.adminBroadcast;
     return null;
   }
   return p;
+}
+
+function clearPending(ctx) {
+  if (ctx.session) delete ctx.session.adminBroadcast;
 }
 
 /** Untuk test / debugging: Promise broadcast yang sedang berjalan (atau null). */
@@ -98,7 +108,7 @@ export async function sendBroadcast(telegram, userIds, text) {
 // ─── Menu ───────────────────────────────────────────────────────────────────
 
 export async function handleAdminBroadcast(ctx) {
-  pendingBroadcasts.delete(ctx.from.id);
+  clearPending(ctx);
   await ctx.editMessageText(
     '📢 *Broadcast Message*\n\n' +
     'Pilih jenis broadcast yang ingin dikirim:\n\n' +
@@ -152,7 +162,7 @@ export async function handleAdminBroadcastPreview(ctx) {
 
 /** Mulai alur broadcast: minta target. */
 export async function handleAdminBroadcastAll(ctx) {
-  setPending(ctx.from.id, { step: 'target' });
+  setPending(ctx, { step: 'target' });
 
   await ctx.editMessageText(
     '📢 *Broadcast — Pilih Target*\n\n' +
@@ -173,7 +183,7 @@ export async function handleAdminBroadcastAll(ctx) {
 
 /** Alur "tulis pesan langsung" (dari menu): pilih target dulu. */
 export async function handleAdminBroadcastWrite(ctx) {
-  setPending(ctx.from.id, { step: 'write_target' });
+  setPending(ctx, { step: 'write_target' });
 
   await ctx.editMessageText(
     '📝 *Tulis Pesan Broadcast*\n\n' +
@@ -195,7 +205,7 @@ export async function handleAdminBroadcastWrite(ctx) {
 /** Set target dan minta input teks pesan. */
 export async function handleAdminBroadcastSetTarget(ctx, target) {
   if (!BroadcastRepo.BROADCAST_TARGETS.includes(target)) return;
-  setPending(ctx.from.id, { step: 'message', target });
+  setPending(ctx, { step: 'message', target });
 
   await ctx.editMessageText(
     `📢 *Broadcast ke ${TARGET_LABEL[target]}*\n\n` +
@@ -224,13 +234,13 @@ export async function handleAdminBroadcastText(ctx) {
   // Hanya chat pribadi: teks admin di grup tidak boleh ditelan sebagai draf broadcast.
   if (ctx.chat?.type !== 'private') return false;
   const userId = ctx.from.id;
-  const pending = getPending(userId);
+  const pending = getPending(ctx);
   if (!pending || !['message', 'write_target'].includes(pending.step)) return false;
 
   const text = ctx.message.text.trim();
 
   if (text === '/cancel') {
-    pendingBroadcasts.delete(userId);
+    clearPending(ctx);
     await ctx.reply('❌ Broadcast dibatalkan.');
     return true;
   }
@@ -254,7 +264,7 @@ export async function handleAdminBroadcastText(ctx) {
   const counts = await BroadcastRepo.getAudienceCounts();
   const recipients = { all: counts.totalUsers, active: counts.activeUsers, banned: counts.bannedUsers }[target];
 
-  setPending(userId, { step: 'confirm', target, text });
+  setPending(ctx, { step: 'confirm', target, text });
 
   // Pratinjau persis seperti yang akan diterima user (format Markdown rusak -> teks biasa).
   let previewNote = '';
@@ -294,13 +304,13 @@ export async function handleAdminBroadcastText(ctx) {
  */
 export async function handleAdminBroadcastConfirmYes(ctx) {
   const userId = ctx.from.id;
-  const pending = getPending(userId);
+  const pending = getPending(ctx);
   if (!pending || pending.step !== 'confirm') {
     return ctx.reply('❌ Tidak ada broadcast yang menunggu konfirmasi.');
   }
 
   // Ambil draf SEKARANG: klik ganda "Kirim" tidak boleh mengirim dua kali.
-  pendingBroadcasts.delete(userId);
+  clearPending(ctx);
 
   if (running) {
     return ctx.reply('⏳ Masih ada broadcast yang sedang berjalan. Tunggu sampai selesai.');
@@ -367,7 +377,7 @@ export async function handleAdminBroadcastConfirmYes(ctx) {
 
 /** Batal broadcast. */
 export async function handleAdminBroadcastConfirmNo(ctx) {
-  pendingBroadcasts.delete(ctx.from.id);
+  clearPending(ctx);
   await ctx.editMessageText('❌ Broadcast dibatalkan.', {
     reply_markup: {
       inline_keyboard: [
