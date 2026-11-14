@@ -616,3 +616,8 @@ Semua tabel/kolom utama sudah sesuai (termasuk `users.rank`, `rank_confession_li
 5. `confessions.status` ENUM tanpa `'deleted'` -> penandaan menfess terhapus oleh laporan admin gagal diam-diam.
 Kolom `daget_winners.win_at` dikeluarkan dari spesifikasi (tidak dipakai kode).
 Catatan lingkungan: sebelumnya sempat tersambung ke MariaDB bawaan Ianseo (salah server); semua perintah `db:*` ditolak di sana karena `menfess_bot` tidak ada, tidak ada data yang berubah.
+
+## `db:sync` DITERAPKAN pada DB asli (2026-11-14)
+Database `menfess_bot` di MySQL 8.4.3 (Laragon). Urutan: backup (`mysqldump --single-transaction`, 29 tabel, file `backup_sebelum_sync_20261114_1309.sql`, di-gitignore, simpan di tempat aman) -> hitung baris -> `npm run db:sync` (6 tindakan, semua sukses) -> `npm run db:check` (kosong: skema sesuai).
+Diterapkan: tabel `processed_payments` dan `showme_requests` dibuat; kolom `anonymous_chats.reveal_requested_by`/`revealed_at` ditambah; `user_bans.banned_by` dan `confessions.status` (+`'deleted'`) dilonggarkan.
+Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris total); dua tabel baru kosong. Dengan ini pembayaran via webhook (idempotensi), Show Me, Reveal, suspend web, dan penandaan menfess terhapus tidak lagi terhalang skema. Belum diuji end-to-end di Telegram/Trakteer asli (daftar B).
