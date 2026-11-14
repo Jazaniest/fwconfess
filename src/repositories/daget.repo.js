@@ -31,13 +31,6 @@ export async function dbGetActiveDagetan() {
   return rows;
 }
 
-export async function dbMarkDagetDrawn(id) {
-  await db.query(
-    "UPDATE `dagetan` SET `status` = 'drawn', `drawn_at` = NOW() WHERE `id` = ?",
-    [id]
-  );
-}
-
 /** Batalkan daget yang masih 'waiting'. Mengembalikan false jika sudah bukan 'waiting'. */
 export async function dbMarkDagetCancelled(id) {
   const [res] = await db.query(
@@ -87,15 +80,6 @@ export async function dbGetSelectableRanks() {
 }
 
 // ─── Pemenang ───────────────────────────────────────────────────────────────
-
-export async function dbSaveDagetWinners(dagetId, winners) {
-  if (!winners.length) return;
-  const values = winners.map(w => [dagetId, w.telegram_id, w.username || null]);
-  await db.query(
-    'INSERT INTO `daget_winners` (`daget_id`, `telegram_id`, `username`) VALUES ?',
-    [values]
-  );
-}
 
 export async function dbGetDagetWinners(dagetId) {
   const [rows] = await db.query(

@@ -110,21 +110,6 @@ export async function getBanHistory(telegramId, limit = 5) {
 }
 
 /**
- * Hitung total ban aktif (untuk stats)
- */
-export async function getActiveBansCount() {
-  // Expire dulu yang sudah lewat
-  await db.query(
-    `UPDATE \`user_bans\` SET \`is_active\` = 0, \`unbanned_at\` = NOW()
-    WHERE \`is_active\` = 1 AND \`ban_type\` = 'temporary' AND \`expires_at\` <= NOW()`
-  );
-  const [[{ total }]] = await db.query(
-    'SELECT COUNT(*) AS total FROM `user_bans` WHERE `is_active` = 1'
-  );
-  return total;
-}
-
-/**
  * Suspend cepat admin: tulis ban permanen di user_bans (sumber kebenaran yang dibaca
  * ban middleware) + users.is_active = 0 sebagai cache. Dipakai panel bot dan web admin.
  */

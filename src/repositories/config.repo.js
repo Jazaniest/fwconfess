@@ -129,7 +129,3 @@ export async function getTotalDonationCount() {
   return total;
 }
 
-export async function getTotalDonationCountByUserId(userId) {
-    const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM `donations` WHERE `user_id` = ?', [userId]);
-    return total;
-}

@@ -234,13 +234,6 @@ export async function setUserCoFounderStatus(userId, status) {
   );
 }
 
-export async function incrementFreeMenfessBalance(telegramId, amount = 1) {
-  await db.query(
-    'UPDATE `users` SET `free_menfess_balance` = `free_menfess_balance` + ? WHERE `telegram_id` = ?',
-    [amount, telegramId]
-  );
-}
-
 export async function decrementFreeMenfessBalance(telegramId, amount = 1) {
   await db.query(
     'UPDATE `users` SET `free_menfess_balance` = GREATEST(0, `free_menfess_balance` - ?) WHERE `telegram_id` = ?',

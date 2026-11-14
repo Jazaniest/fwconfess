@@ -14,7 +14,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A3 | ~~Sesi di MySQL~~ **SELESAI (kode + tabel `bot_sessions` sudah ada di DB asli)**: sesi Telegraf (alur menfess/registrasi/edit origin/daget) dan sesi login admin web disimpan di MySQL, bertahan saat restart. Lihat "Sesi di MySQL (A3)". | Yang tersisa: isi `SESSION_SECRET` di `.env` (agar login admin web bertahan setelah restart) lalu restart bot. | **Jalankan** |
 | A4 | ~~State input teks panel admin bot~~ **SELESAI**: `adminInputState` (Map global) dan draf broadcast dipindah ke sesi (`ctx.session.adminInput` / `adminBroadcast`): kedaluwarsa 10 menit, dibatalkan perintah "/..." dan alur teks lain, bertahan saat restart. State pencarian user ikut (tidak tersimpan selamanya). Lihat "State input admin di sesi (A4)". | - | Selesai |
 | A5 | ~~Aksi tulis panel admin web~~ **SELESAI**: `POST /admin/settings` dan suspend/activate dites end-to-end (login bcrypt + CSRF + sesi MySQL); 3 bug diperbaiki; halaman Users/Confessions/Donations dites dengan data (paginasi, escape HTML). Lihat "Panel admin web: aksi tulis (A5)". | - | Selesai |
-| A6 | Pembersihan kode mati: `src/utils/keyboard.js`, `test.js` (root), view `broadcast*.ejs`/`blacklist.ejs`/`logs.ejs`, fungsi lama `chat.repo.js` (`chat_sessions`, `anonymous_messages`, `reveal_status`), alias `Database.*` yang tak dipakai | Mengurangi kebingungan (dua sistem chat, dua sistem config). | Rendah |
+| A6 | ~~Pembersihan kode mati~~ **SELESAI**: 6 file dihapus (`src/utils/keyboard.js`, `test.js`, view `broadcast`/`broadcast-history`/`blacklist`/`logs`), 14 fungsi lama `chat.repo.js`, 32 alias `Database.*` tak terpakai, dan 9 fungsi repo tak terpakai. Lihat "Pembersihan kode mati (A6)". | - | Selesai |
 | A7 | Rank buatan admin belum dikenal `ALL_RANKS`/emoji/label di `utils/formatters.js` (statis); menonaktifkan/menghapus rank tidak mengubah rank user yang sudah memilikinya | Tampilan rank buatan admin kurang rapi. | Rendah |
 | A8 | Daget: tidak ada batal/ubah setelah dibuat; hadiah tidak ada di model data (hanya judul) | Fitur minimal. | Rendah |
 | A9 | Donasi: "Top Donator" digabung per nama (semua donatur tanpa nama menjadi satu "Anonim"); donasi tidak dikaitkan ke akun | Sesuai docs, tetapi kurang akurat. | Rendah |
@@ -40,7 +40,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | C1 | **Zona waktu server** | Cron mingguan dan batas minggu leaderboard mengikuti zona waktu SERVER (UTC = Senin 07:01 WIB). `TZ=Asia/Jakarta` menyelesaikannya tetapi mengubah cara DATETIME lama dibaca (mis. `dagetan.draw_at`); uji di salinan dulu. |
 | C2 | Wajib anggota channel/grup di fitur selain /start, /menfess, edit profil | Sekarang Hit Me, Show Me, daget, rank, top up tidak mewajibkan keanggotaan. |
 | C3 | Tindakan atas laporan | Belum ada auto-hide setelah N laporan, notifikasi ke admin saat laporan masuk, atau batas laporan per user. Penulis menfess yang dihapus tidak diberi tahu. |
-| C4 | Hapus file mati (A6) | Ya/tidak. |
+| C4 | ~~Hapus file mati (A6)~~ Dikerjakan bersama A6 (permintaan "Kerjakan A6"). | - |
 | C5 | Sinkronkan data lama | Lihat D2 (koreksi donasi) dan nasib daget lama yang `draw_at`-nya mungkin bergeser. |
 
 ### D. Urutan di produksi (belum dijalankan)
@@ -75,8 +75,8 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | Cari tag | src/commands/search.js | P3 | verified | search-tag.test.js (28). Mati secara default (`feature_tagging_enabled`) |
 | Panel admin bot (laporan, broadcast, statistik, user, ban, rank CRUD, rate limit, feature flag, referral, iklan) | src/commands/admin.js, src/handlers/admin/* | P2 | verified | admin-panel/reports/broadcast/stats/rank-crud/user-detail.test.js. Perlu uji nyata: B8; A4 |
 | Panel admin web | src/routes/admin.js, views/* | P3 | verified | server.test.js (login/sesi/CSRF/pembatas), admin-web-nav.test.js, admin-web-write.test.js (24: settings, suspend/activate, Users/Confessions/Donations). Perlu uji nyata: B6 |
-| `src/commands/database.js` (fasad `Database.*`) | src/commands/database.js | P3 | verified (tidak langsung) | Dipakai luas dan tercakup test fitur; banyak alias tak terpakai: A6 |
-| `src/utils/keyboard.js`, `test.js` | - | P3 | dead | A6 / C4 |
+| `src/commands/database.js` (fasad `Database.*`) | src/commands/database.js | P3 | verified (tidak langsung) | Dipakai luas dan tercakup test fitur; kini hanya memuat alias yang dipakai (A6) |
+| ~~`src/utils/keyboard.js`, `test.js`~~ | - | P3 | dihapus | A6 |
 
 ## 3. Riwayat verifikasi
 Bagian di bawah ini adalah catatan kerja per fitur (urut kronologis). Bagian "Temuan lintas fitur" lama yang sudah usang (lint 112 masalah, "tests/features kosong") dihapus; kondisi saat ini ada di ringkasan di atas.
@@ -256,7 +256,7 @@ Konteks: ChatManager/RequestManager sudah dipindah ke DB (`anonymous_chats`, `hi
 - `/syncsessions` kini hanya menjalankan cleanup sesi tak aktif (cache memori sudah tidak ada).
 - Reveal identitas: sudah dipindah (lihat "Reveal identitas (dipindah)").
 - Schema test: `anonymous_chats`, `hitme_requests` ditambah ke tests/schema.missing.sql dari DDL README (tanpa FK ke confessions karena tipe id beda).
-- `Database.getActiveChatSession` & fungsi lain di chat.repo.js masih untuk tabel `chat_sessions` lama (dipakai reveal-manager).
+- (Basi, dihapus di A6) fungsi lama `chat.repo.js` untuk tabel `chat_sessions` sudah dihapus.
 - Dua pembuat/hitter bisa menembus pengecekan "sedang chat" bila menyetujui dua request bersamaan (race langka; tidak ada unique constraint).
 
 ## Reveal identitas (dipindah)
@@ -483,7 +483,7 @@ Bug yang diperbaiki:
 Terbuka:
 1. "Aktif 24 jam" hanya mencakup aksi yang tercatat di `action_rate_limits` (menfess, hit me, show me); user yang hanya membaca/mengobrol tidak terhitung (tidak ada kolom `last_seen`).
 2. `UserRepo.getBannedUsersPaginated` (daftar user banned di Kelola User) masih berdasarkan `is_active = 0`, bisa berbeda dari angka di statistik.
-3. `chat.repo` fungsi lama berbasis `chat_sessions`/`anonymous_messages`/`reveal_status` (selain `getSessionStats`) tidak dipakai lagi tetapi belum dihapus. Tabel `donations` pada statistik web dihitung `SUM(total_amount)` (tidak dites terhadap data produksi).
+3. `chat.repo` fungsi lama berbasis `chat_sessions`/`anonymous_messages`/`reveal_status` (selain `getSessionStats`) tidak dipakai lagi; dihapus di A6. Tabel `donations` pada statistik web dihitung `SUM(total_amount)` (tidak dites terhadap data produksi).
 4. Statistik web tidak punya grafik/rentang tanggal.
 
 ## Verifikasi panel admin: CRUD definisi rank
@@ -559,7 +559,7 @@ Perubahan:
 - **`privateChatOnly`:** gagal membalas di grup (bot dibisukan/dikeluarkan) atau update tanpa chat (inline query) menjadi error handler; kini ditangkap/diabaikan.
 Terbuka:
 1. Tidak ada cache keanggotaan: tiap perintah/tombol terproteksi memanggil `getChatMember` dua kali (rentan batas laju Telegram pada lonjakan).
-2. `src/utils/keyboard.js` (dead) masih memuat tautan channel/grup tertanam.
+2. `src/utils/keyboard.js` (dead, memuat tautan channel/grup tertanam) sudah dihapus di A6.
 3. Keanggotaan hanya diperiksa pada /start, /menfess, dan edit profil; fitur lain (hit me, show me, daget, rank, top up) tidak mewajibkan keanggotaan.
 4. Urutan middleware global (`maintenance -> ban -> badge`) tidak mengecek keanggotaan; pengecekan dilakukan per perintah.
 
@@ -654,4 +654,17 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
   3. Suspend/activate user yang tidak ada membuat baris `user_bans` yatim. Sekarang 404.
 - **Tambahan kecil**: halaman Settings sekarang menampilkan semua saklar walau belum ada barisnya di `bot_config` (bisa dinyalakan dari web) dan menambah `feature_watch_ad_enabled` yang sebelumnya hanya ada di panel bot.
 - **Belum**: tidak ada tombol hapus/ubah rank dari web (tidak pernah ada); uji nyata di HTTPS: B6.
+
+## Pembersihan kode mati (A6)
+
+- **Cara menentukan "mati"**: setiap kandidat dicari pemakaiannya di `src/`, `tests/`, `server.js`, `package.json` (nama persis, `Database.x`, impor destrukturisasi, akses dinamis). Hanya yang tidak dipakai produksi **dan** tidak punya test yang dihapus. Fungsi repo yang tidak dipakai produksi tetapi punya test sengaja dibiarkan (lihat bawah).
+- **File dihapus** (dengan `git rm`, riwayat tetap ada): `src/utils/keyboard.js`, `test.js` (bot uji Telegraf di root, tidak ada di `package.json`), `views/broadcast.ejs`, `views/broadcast-history.ejs`, `views/blacklist.ejs`, `views/logs.ejs` (route-nya tidak pernah ada; broadcast dijalankan dari panel bot).
+- **`chat.repo.js`**: 14 fungsi sistem chat lama (`chat_sessions`, `anonymous_messages`, `reveal_status`) dihapus. Tersisa `getSessionStats` (statistik `anonymous_chats`) dan `getTotalHitsReceived`. Chat anonim hanya memakai `anonymous_chats` + `chat-manager.js`.
+- **`Database.*` (`src/commands/database.js`)**: 32 alias tak terpakai dan seluruh ekspor daget dihapus (`handlers/daget.js` sudah mengimpor `daget.repo.js` langsung).
+- **Fungsi repo tak terpakai dihapus**: `getActiveBansCount`, `getRecentReports`, `getConfessionLimitByRank`, `getTotalDonationCountByUserId`, `incrementFreeMenfessBalance`, `deleteRankLimit` (versi tanpa pengecekan; yang dipakai `deleteRankLimitIfUnused`), `dbMarkDagetDrawn` dan `dbSaveDagetWinners` (tidak atomik; yang dipakai `dbDrawDaget`).
+- **Sengaja dibiarkan**:
+  - `cleanupOldRateLimits`, `getLastConfessionTime`, `recordConfessionSent` (ada test, tidak dipanggil produksi). **Catatan**: `cleanupOldRateLimits` tidak dijadwalkan di mana pun, jadi `action_rate_limits` hanya bertambah; tidak mendesak, bisa jadi item baru bila tabel membesar.
+  - `dbGetDagetWinners`, `spendCoinsAndRun`, `REQUEST_EXPIRY_HOURS`.
+  - Tabel lama di DB (`chat_sessions`, `anonymous_messages`, `reveal_status`, `sessions`): **tidak disentuh**, hanya kodenya yang dihapus.
+  - Fasad `Database` tetap ada (25 pemanggil); menghapusnya butuh mengubah impor di file-file itu.
 

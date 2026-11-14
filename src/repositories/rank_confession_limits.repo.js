@@ -51,15 +51,6 @@ export async function updateRankLimit(rankName, limitData) {
   return result;
 }
 
-/**
- * Menghapus rank confession limit.
- * @param {string} rankName - Nama rank yang akan dihapus.
- * @returns {Promise<void>}
- */
-export async function deleteRankLimit(rankName) {
-  await db.query('DELETE FROM `rank_confession_limits` WHERE `rank` = ?', [rankName]);
-}
-
 /** Jumlah user yang memakai sebuah rank. */
 export async function countUsersWithRank(rankName) {
   const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM `users` WHERE `rank` = ?', [rankName]);

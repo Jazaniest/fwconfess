@@ -140,10 +140,6 @@ export async function getActionLimitByRank(rank, actionType) {
   return rows[0]?.max_count ?? 1; // baris tak ada atau kolom NULL -> 1
 }
 
-export async function getConfessionLimitByRank(rank) {
-  return getActionLimitByRank(rank, 'confess');
-}
-
 // Rank efektif user: jika rank system off ('rank_system_enabled' != '1'), selalu 'member'.
 export async function getEffectiveRank(telegramId) {
   const rankEnabled = await getConfig('rank_system_enabled', '0');

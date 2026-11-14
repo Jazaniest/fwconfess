@@ -69,14 +69,6 @@ export async function getReportStats() {
   return { total, pending, handled, rejected };
 }
 
-export async function getRecentReports(limit = 5) {
-  const [rows] = await db.query(
-    'SELECT * FROM `reports` ORDER BY `created_at` DESC LIMIT ?',
-    [limit]
-  );
-  return rows;
-}
-
 /** Ubah status laporan. Mengembalikan false bila id tidak ada. */
 export async function updateReportStatus(reportId, status) {
   const [res] = await db.query(
