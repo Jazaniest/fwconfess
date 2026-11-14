@@ -42,59 +42,74 @@ export async function countAllUsers() {
   return total;
 }
 
-export async function searchUsers(query, limit = 10, offset = 0) {
-  const isNumeric = /^\d+$/.test(query.trim());
-  let rows;
+/**
+ * Normalisasi kueri cari user: ID numerik -> pencarian id; selain itu username (awalan "@" dibuang,
+ * karakter wildcard LIKE (% _ dan backslash) di-escape agar dicari apa adanya).
+ */
+function parseUserQuery(query) {
+  const q = String(query ?? '').trim().replace(/^@/, '');
+  if (/^\d+$/.test(q)) return { id: Number(q) };
+  return { like: `%${q.replace(/[\\%_]/g, '\\$&')}%` };
+}
 
-  if (isNumeric) {
-    [rows] = await db.query(
-      `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
-      FROM \`users\` u
-      WHERE u.telegram_id = ?
-      LIMIT ? OFFSET ?`,
-      [parseInt(query.trim()), limit, offset]
-    );
-  } else {
-    const like = `%${query.trim()}%`;
-    [rows] = await db.query(
-      `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions
-   FROM \`users\` u
-   WHERE u.username LIKE ?
-   LIMIT ? OFFSET ?`,
-      [like, limit, offset]
-    );
-  }
+export async function searchUsers(query, limit = 10, offset = 0) {
+  const { id, like } = parseUserQuery(query);
+  const cols = 'u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at, u.is_active, u.confession_count AS total_confessions';
+  const [rows] = id !== undefined
+    ? await db.query(`SELECT ${cols} FROM \`users\` u WHERE u.telegram_id = ? LIMIT ? OFFSET ?`, [id, limit, offset])
+    : await db.query(`SELECT ${cols} FROM \`users\` u WHERE u.username LIKE ? ORDER BY u.registered_at DESC, u.telegram_id DESC LIMIT ? OFFSET ?`, [like, limit, offset]);
   return rows;
 }
 
 export async function countSearchUsers(query) {
-  const isNumeric = /^\d+$/.test(query.trim());
-  let rows;
-  if (isNumeric) {
-    [[{ total: rows }]] = await db.query(
-      'SELECT COUNT(*) AS total FROM `users` WHERE `telegram_id` = ?',
-      [parseInt(query.trim())]
-    );
-  } else {
-    const like = `%${query.trim()}%`;
-    [[{ total: rows }]] = await db.query(
-      'SELECT COUNT(*) AS total FROM `users` WHERE `username` LIKE ?',
-      [like]
-    );
-  }
-  return rows;
+  const { id, like } = parseUserQuery(query);
+  const [[{ total }]] = id !== undefined
+    ? await db.query('SELECT COUNT(*) AS total FROM `users` WHERE `telegram_id` = ?', [id])
+    : await db.query('SELECT COUNT(*) AS total FROM `users` WHERE `username` LIKE ?', [like]);
+  return Number(total);
 }
 
+/** Daftar user yang SEDANG di-ban (ban aktif di user_bans; konsisten dengan getBannedUsersCount). */
 export async function getBannedUsersPaginated(limit = 10, offset = 0) {
   const [rows] = await db.query(
-  `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at
+    `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at
     FROM \`users\` u
-    WHERE u.is_active = 0
-    ORDER BY u.registered_at DESC
+    WHERE EXISTS (
+      SELECT 1 FROM \`user_bans\` b
+      WHERE b.telegram_id = u.telegram_id AND b.is_active = 1
+        AND (b.ban_type = 'permanent' OR b.expires_at > NOW())
+    )
+    ORDER BY u.registered_at DESC, u.telegram_id DESC
     LIMIT ? OFFSET ?`,
     [limit, offset]
   );
   return rows;
+}
+
+/** Detail lengkap satu user untuk halaman admin (null jika tidak ada). */
+export async function getAdminUserDetail(telegramId) {
+  const [rows] = await db.query(
+    `SELECT u.telegram_id, u.username, u.rank, u.gender, u.origin, u.registered_at, u.is_active,
+            u.confession_count, u.free_menfess_balance, u.referrer_id, u.is_cofounder,
+            COALESCE(w.balance, 0) AS coin_balance,
+            (SELECT COUNT(*) FROM \`users\` r WHERE r.referrer_id = u.telegram_id) AS referral_count,
+            (SELECT COUNT(*) FROM \`reports\` rp JOIN \`confessions\` c ON rp.target_message_id = c.id
+              WHERE c.telegram_id = u.telegram_id) AS reports_against
+     FROM \`users\` u
+     LEFT JOIN \`user_wallets\` w ON w.user_id = u.telegram_id
+     WHERE u.telegram_id = ?`,
+    [telegramId]
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    ...r,
+    confession_count: Number(r.confession_count),
+    free_menfess_balance: Number(r.free_menfess_balance),
+    coin_balance: Number(r.coin_balance),
+    referral_count: Number(r.referral_count),
+    reports_against: Number(r.reports_against),
+  };
 }
 
 export async function countNewUsers() {

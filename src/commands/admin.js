@@ -97,18 +97,18 @@ export default function adminPanel(bot, targetChannelId) {
   bot.action(/^admin_report_delete_confirm_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminReportDeleteConfirm(ctx, parseInt(ctx.match[1]), targetChannelId, ctx.match[2], ctx.match[3])));
 
   // Users
-  bot.action('admin_users', adminMiddleware, handleAdminUsers);
-  bot.action(/^admin_list_users_(\d+)$/, adminMiddleware, (ctx) => handleAdminListUsers(ctx, parseInt(ctx.match[1])));
-  bot.action(/^admin_user_detail_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminUserDetail(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3]));
-  bot.action(/^admin_ban_confirm_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminBanConfirm(ctx, ctx.match[1], ctx.match[2], ctx.match[3]));
-  bot.action(/^admin_do_ban_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminDoBan(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3]));
-  bot.action(/^admin_unban_confirm_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminUnbanConfirm(ctx, ctx.match[1], ctx.match[2], ctx.match[3]));
-  bot.action(/^admin_do_unban_(\d+)_(\w+)_(\d+)$/, adminMiddleware, (ctx) => handleAdminDoUnban(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3]));
-  bot.action('admin_search_user', adminMiddleware, (ctx) => handleAdminSearchUser(ctx, adminInputState));
-  bot.action(/^admin_search_results_(\d+)$/, adminMiddleware, (ctx) => handleAdminSearchResults(ctx, adminInputState, parseInt(ctx.match[1])));
-  bot.action(/^admin_banned_users_(\d+)$/, adminMiddleware, (ctx) => handleAdminBannedUsers(ctx, parseInt(ctx.match[1])));
-  bot.action('admin_new_users', adminMiddleware, handleAdminNewUsers);
-  bot.action('admin_user_stats', adminMiddleware, handleAdminUserStats);
+  bot.action('admin_users', adminMiddleware, ack(handleAdminUsers));
+  bot.action(/^admin_list_users_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminListUsers(ctx, parseInt(ctx.match[1]))));
+  bot.action(/^admin_user_detail_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminUserDetail(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3])));
+  bot.action(/^admin_ban_confirm_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminBanConfirm(ctx, ctx.match[1], ctx.match[2], ctx.match[3])));
+  bot.action(/^admin_do_ban_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminDoBan(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3])));
+  bot.action(/^admin_unban_confirm_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminUnbanConfirm(ctx, ctx.match[1], ctx.match[2], ctx.match[3])));
+  bot.action(/^admin_do_unban_(\d+)_(\w+)_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminDoUnban(ctx, parseInt(ctx.match[1]), ctx.match[2], ctx.match[3])));
+  bot.action('admin_search_user', adminMiddleware, ack((ctx) => handleAdminSearchUser(ctx, adminInputState)));
+  bot.action(/^admin_search_results_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminSearchResults(ctx, adminInputState, parseInt(ctx.match[1]))));
+  bot.action(/^admin_banned_users_(\d+)$/, adminMiddleware, ack((ctx) => handleAdminBannedUsers(ctx, parseInt(ctx.match[1]))));
+  bot.action('admin_new_users', adminMiddleware, ack(handleAdminNewUsers));
+  bot.action('admin_user_stats', adminMiddleware, ack(handleAdminUserStats));
 
   // Ban
   bot.action('admin_ban', adminMiddleware, handleAdminBanMenu);
@@ -219,7 +219,7 @@ export default function adminPanel(bot, targetChannelId) {
     const userId = ctx.from.id;
 
     try {
-      if (state.action.startsWith('rank_create_')) {
+      if (state.action?.startsWith('rank_create_')) {
         await handleRankCreateInput(ctx, state, adminInputState);
       } else {
         const handled = await handleAdminInputText(ctx, state, adminInputState);

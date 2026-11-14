@@ -3,6 +3,13 @@
  */
 import { Markup } from 'telegraf';
 import { Database } from '../../commands/database.js';
+import * as UserRepo from '../../repositories/user.repo.js';
+import * as BanRepo from '../../repositories/ban.repo.js';
+import { isAdmin } from '../../middleware/admin-auth.js';
+import { escLegacyMd, formatDate } from '../../utils/formatters.js';
+
+const esc = escLegacyMd;
+const unameOf = (u) => (u.username ? `@${esc(u.username)}` : '_no username_');
 
 export async function handleAdminUsers(ctx) {
   await ctx.editMessageText(
@@ -43,10 +50,10 @@ export async function handleAdminListUsers(ctx, offset) {
 
   let text = `📋 *Daftar User* (hal. ${pageNum}/${totalPages}, total: ${total})\n\n`;
   page.forEach((u, i) => {
-    const uname = u.username ? `@${u.username}` : '_no username_';
+    const uname = unameOf(u);
     const status = u.is_active ? '✅' : '🚫';
     text += `${status} \`${u.telegram_id}\` ${uname}\n`;
-    text += `   Rank: *${u.rank}* | Gender: ${u.gender || '-'} | Menfess: ${u.total_confessions}\n`;
+    text += `   Rank: *${esc(u.rank)}* | Gender: ${esc(u.gender || '-')} | Menfess: ${u.total_confessions}\n`;
     text += `   Daftar: ${new Date(u.registered_at).toLocaleDateString('id-ID')}\n\n`;
   });
 
@@ -72,22 +79,33 @@ export async function handleAdminListUsers(ctx, offset) {
 }
 
 export async function handleAdminUserDetail(ctx, targetId, backSource, backOffset) {
-  const user = await Database.getUserFullProfile(targetId);
-  if (!user) return ctx.editMessageText('❌ User tidak ditemukan.');
+  const user = await UserRepo.getAdminUserDetail(targetId);
+  if (!user) {
+    return ctx.editMessageText('❌ User tidak ditemukan.', { reply_markup: { inline_keyboard: [[{ text: '🔙 Kembali', callback_data: 'admin_users' }]] } });
+  }
 
-  const totalConf = await Database.getTotalUserConfessions(targetId);
-  const uname = user.username ? `@${user.username}` : '_tidak ada_';
-  const status = user.is_active ? '✅ Aktif' : '🚫 Banned';
+  // Sumber kebenaran status ban = user_bans (dibaca juga oleh middleware), bukan cache users.is_active.
+  const ban = await BanRepo.getActiveBan(targetId);
+  const status = ban
+    ? `🚫 Di-ban (${ban.ban_type === 'permanent' ? 'permanen' : `sementara, sampai ${formatDate(ban.expires_at)}`})` +
+      `\n📝 Alasan: ${esc(ban.reason || '-')}`
+    : '✅ Aktif';
 
+  // Teks bebas dari user (username, asal) wajib di-escape: karakter Markdown membuat pesan ditolak
+  // Telegram dan admin tidak bisa membuka (atau mem-ban) user itu.
   const text =
     `👤 *Detail User*\n\n` +
     `🆔 Telegram ID: \`${user.telegram_id}\`\n` +
-    `👤 Username: ${uname}\n` +
-    `📊 Rank: *${user.rank}*\n` +
-    `⚧ Gender: ${user.gender || '-'}\n` +
-    `📍 Asal: ${user.origin || '-'}\n` +
-    `📅 Daftar: ${new Date(user.registered_at).toLocaleString('id-ID')}\n` +
-    `📝 Total Menfess: *${totalConf}*\n` +
+    `👤 Username: ${user.username ? '@' + esc(user.username) : '_tidak ada_'}\n` +
+    `📊 Rank: *${esc(user.rank || 'member')}*${user.is_cofounder ? ' ⭐ co-founder' : ''}\n` +
+    `⚧ Gender: ${esc(user.gender || '-')}\n` +
+    `📍 Asal: ${esc(user.origin || '-')}\n` +
+    `📅 Daftar: ${formatDate(user.registered_at)}\n\n` +
+    `📝 Total Menfess: *${user.confession_count}*\n` +
+    `🪙 Saldo Koin: *${user.coin_balance}*\n` +
+    `🎁 Menfess Gratis: *${user.free_menfess_balance}*\n` +
+    `🤝 Referrer: ${user.referrer_id ? `\`${user.referrer_id}\`` : '-'} | Mengundang: *${user.referral_count}* user\n` +
+    `🚩 Laporan atas menfess user ini: *${user.reports_against}*\n\n` +
     `Status: ${status}`;
 
   const backCb = backSource === 'banned'
@@ -96,9 +114,9 @@ export async function handleAdminUserDetail(ctx, targetId, backSource, backOffse
     ? `admin_search_results_${backOffset}`
     : `admin_list_users_${backOffset}`;
 
-  const banButton = user.is_active
-    ? { text: '🚫 Ban User', callback_data: `admin_ban_confirm_${targetId}_${backSource}_${backOffset}` }
-    : { text: '✅ Unban User', callback_data: `admin_unban_confirm_${targetId}_${backSource}_${backOffset}` };
+  const banButton = ban
+    ? { text: '✅ Unban User', callback_data: `admin_unban_confirm_${targetId}_${backSource}_${backOffset}` }
+    : { text: '🚫 Ban User', callback_data: `admin_ban_confirm_${targetId}_${backSource}_${backOffset}` };
 
   await ctx.editMessageText(text, {
     parse_mode: 'Markdown',
@@ -129,17 +147,18 @@ export async function handleAdminBanConfirm(ctx, targetId, backSource, backOffse
 }
 
 export async function handleAdminDoBan(ctx, targetId, backSource, backOffset) {
-  await Database.banUser(targetId);
+  const back = { inline_keyboard: [[{ text: '🔙 Kembali ke Detail', callback_data: `admin_user_detail_${targetId}_${backSource}_${backOffset}` }]] };
+  // Admin tidak boleh di-ban (middleware ban melewati admin, tetapi cache is_active dan daftar banned jadi menyesatkan).
+  if (isAdmin(targetId)) {
+    return ctx.editMessageText('❌ Admin tidak bisa di-ban.', { reply_markup: back });
+  }
+  if (!(await UserRepo.getAdminUserDetail(targetId))) {
+    return ctx.editMessageText('❌ User tidak ditemukan.', { reply_markup: { inline_keyboard: [[{ text: '🔙 Kembali', callback_data: 'admin_users' }]] } });
+  }
+  await Database.banUser(targetId, ctx.from.id);
   await ctx.editMessageText(
     `✅ User \`${targetId}\` berhasil di-ban.`,
-    {
-      parse_mode: 'Markdown',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '🔙 Kembali ke Detail', callback_data: `admin_user_detail_${targetId}_${backSource}_${backOffset}` }]
-        ]
-      }
-    }
+    { parse_mode: 'Markdown', reply_markup: back }
   );
 }
 
@@ -161,7 +180,7 @@ export async function handleAdminUnbanConfirm(ctx, targetId, backSource, backOff
 }
 
 export async function handleAdminDoUnban(ctx, targetId, backSource, backOffset) {
-  await Database.unbanUser(targetId);
+  await Database.unbanUser(targetId, ctx.from.id);
   await ctx.editMessageText(
     `✅ User \`${targetId}\` berhasil di-unban.`,
     {
@@ -176,7 +195,6 @@ export async function handleAdminDoUnban(ctx, targetId, backSource, backOffset) 
 }
 
 export async function handleAdminSearchUser(ctx, adminInputState) {
-  await ctx.answerCbQuery();
   adminInputState.set(ctx.from.id, { action: 'search_user' });
 
   await ctx.editMessageText(
@@ -218,7 +236,7 @@ export async function showSearchResults(ctx, adminInputState, query, offset = 0)
   };
 
   if (page.length === 0) {
-    const emptyText = `🔍 *Hasil Pencarian: "${query}"*\n\nTidak ada user ditemukan.`;
+    const emptyText = `🔍 *Hasil Pencarian: "${esc(query)}"*\n\nTidak ada user ditemukan.`;
     if (ctx.callbackQuery) {
       return ctx.editMessageText(emptyText, { parse_mode: 'Markdown', reply_markup: emptyMarkup });
     } else {
@@ -226,11 +244,11 @@ export async function showSearchResults(ctx, adminInputState, query, offset = 0)
     }
   }
 
-  let text = `🔍 *Hasil: "${query}"* (${total} user)\n\n`;
+  let text = `🔍 *Hasil: "${esc(query)}"* (${total} user)\n\n`;
   page.forEach((u) => {
-    const uname = u.username ? `@${u.username}` : '_no username_';
+    const uname = unameOf(u);
     const status = u.is_active ? '✅' : '🚫';
-    text += `${status} \`${u.telegram_id}\` ${uname} — *${u.rank}*\n`;
+    text += `${status} \`${u.telegram_id}\` ${uname} — *${esc(u.rank)}*\n`;
   });
 
   const detailButtons = page.map(u => ([{
@@ -273,8 +291,7 @@ export async function handleAdminBannedUsers(ctx, offset) {
     text += 'Tidak ada user yang di-ban.';
   } else {
     page.forEach(u => {
-      const uname = u.username ? `@${u.username}` : '_no username_';
-      text += `\`${u.telegram_id}\` ${uname} — *${u.rank}*\n`;
+      text += `\`${u.telegram_id}\` ${unameOf(u)} — *${esc(u.rank)}*\n`;
     });
   }
 
@@ -330,7 +347,7 @@ export async function handleAdminUserStats(ctx) {
   function formatTop(arr) {
     if (!arr.length) return '_Belum ada data_\n';
     return arr.map((u, i) => {
-      const uname = u.username ? `@${u.username}` : `\`${u.telegram_id}\``;
+      const uname = u.username ? `@${esc(u.username)}` : `\`${u.telegram_id}\``;
       return `${i + 1}. ${uname} — *${u.total}x*`;
     }).join('\n') + '\n';
   }
