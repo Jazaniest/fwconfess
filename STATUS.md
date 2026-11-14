@@ -606,3 +606,13 @@ Dibuat: `.env.example`, `src/config/env.js` (`validateEnv`/`assertEnv`), `script
 2. `ADMIN_PASSWORD_HASH` belum diisi dan `.env` masih memakai `ADMIN_PASSWORD` (teks biasa) yang TIDAK dipakai kode -> login panel admin web saat ini selalu "Server configuration error". Perbaikan: `npm run hash-password -- "kata-sandi"`, isi `ADMIN_PASSWORD_HASH='$2b$10$...'` (tanda petik tunggal), lalu hapus `ADMIN_PASSWORD` dari `.env`.
 3. `.env` memuat komentar lama bertema `SUPABASE_*` (tidak dipakai kode); aman dihapus.
 Terbuka (ditemukan saat A2): `processReferralRewards` mengkredit koin (`addCoins`, transaksinya sendiri) lalu mencatat `referral_payouts` sebagai langkah terpisah. Bila proses mati di antara keduanya, pemeriksaan "pembelian pertama" (`referral_payouts`) menganggap reward belum cair dan koin bisa dikredit dua kali pada percobaan berikutnya. Perbaikan yang disarankan: kredit + catat payout dalam satu transaksi DB.
+
+## Hasil `npm run db:check` pada DB asli (MySQL 8.4.3 Laragon, database `menfess_bot`)
+Semua tabel/kolom utama sudah sesuai (termasuk `users.rank`, `rank_confession_limits`, `user_bans`, `referral_*`, `ad_*`, `dagetan`/`daget_winners` bentuk baru). Hanya **6 perbedaan**, belum diterapkan (menunggu backup + `npm run db:sync`):
+1. Tabel `processed_payments` BELUM ADA -> selama ini idempotensi webhook Trakteer (rank, top up, donasi) tidak bisa mencatat transaksi; pembelian rank/top up lewat webhook di DB ini kemungkinan gagal diproses.
+2. Tabel `showme_requests` belum ada (migrations/003) -> Show Me gagal.
+3. Kolom `anonymous_chats.reveal_requested_by`, `revealed_at` belum ada (migrations/004) -> Reveal identitas gagal.
+4. `user_bans.banned_by` NOT NULL -> suspend dari panel web admin gagal.
+5. `confessions.status` ENUM tanpa `'deleted'` -> penandaan menfess terhapus oleh laporan admin gagal diam-diam.
+Kolom `daget_winners.win_at` dikeluarkan dari spesifikasi (tidak dipakai kode).
+Catatan lingkungan: sebelumnya sempat tersambung ke MariaDB bawaan Ianseo (salah server); semua perintah `db:*` ditolak di sana karena `menfess_bot` tidak ada, tidak ada data yang berubah.

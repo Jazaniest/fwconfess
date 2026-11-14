@@ -355,7 +355,6 @@ export const TABLES = [
       ['daget_id', 'INT NOT NULL'],
       ['telegram_id', 'BIGINT NULL'],
       ['username', 'VARCHAR(255) NULL'],
-      ['win_at', 'DATETIME DEFAULT CURRENT_TIMESTAMP'],
     ],
     keys: ['KEY `daget_id` (`daget_id`)'],
   }),
