@@ -17,7 +17,8 @@ const REQUIRED_COLUMNS = {
   daget_winners: ['telegram_id', 'username'],
 };
 
-describe('schema test DB', () => {
+// Menguji skema TEST lama (schema.sql + schema.missing.sql); tidak relevan pada mode TEST_SCHEMA_SOURCE=sync.
+describe.skipIf(process.env.TEST_SCHEMA_SOURCE === 'sync')('schema test DB', () => {
   beforeAll(async () => {
     await applySchema();
     await applySchema(); // kedua kali tidak boleh error

@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **35 file / 1013 test lulus** (`npm test`), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **36 file / 1028 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -9,7 +9,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 ### A. Perlu difinalkan / diperbaiki (pekerjaan kode, belum dikerjakan)
 | # | Pekerjaan | Mengapa | Prioritas |
 |---|---|---|---|
-| A1 | **Migrasi produksi resmi** untuk semua tabel/kolom yang selama ini hanya diasumsikan di `tests/schema.missing.sql`: `user_bans`, `action_rate_limits`, `referral_rewards`, `referral_payouts`, `processed_payments`, `ad_view_tokens`, `ad_view_history`, kolom `users.confession_count/referrer_id/is_cofounder/free_menfess_balance`, `confessions.status`, kolom baru `dagetan`/`daget_winners`, `user_wallets.balance` dan `coin_transactions.amount` DECIMAL. Hanya `migrations/001-004` yang ada. | Kode memakai semuanya; bila ada yang belum ada di DB produksi, fitur terkait gagal (sering diam-diam). Cek dulu dengan `DESCRIBE`/`SHOW TABLES` di DB produksi. | **Tinggi** |
+| A1 | ~~Migrasi produksi resmi~~ **SELESAI (belum dijalankan di produksi)**: `npm run db:check` membandingkan DB dengan yang dibutuhkan kode dan `npm run db:sync` menambahkan yang kurang (aditif, idempoten, tanpa DROP/DELETE). Spesifikasi di `src/db/schema-spec.js`. Lihat "Sinkronisasi skema". | Yang tersisa adalah menjalankannya di produksi (D2) setelah backup. | **Jalankan** |
 | A2 | `.env.example` + validasi env saat start (`BOT_TOKEN`, `TARGET_CHANNEL_ID`, `DISCUSSION_GROUP_ID`, `TRAKTEER_*`, `ADMIN_ID`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`, `AD_*`, `APP_URL`, `BOT_MODE`, `BOT_WEBHOOK_URL`, opsional `CHANNEL_URL`, `GROUP_URL`, `TRUST_PROXY`, `BROADCAST_DELAY_MS`). | Salah satu env kosong baru ketahuan saat fitur dipakai. | Tinggi |
 | A3 | Penyimpanan sesi di MySQL/Redis (sesi admin web, sesi Telegraf, alur teks, pembatas login) | Semuanya di memori: restart bot menghapus alur yang berjalan dan sesi admin; tidak aman bila lebih dari satu instance. | Sedang |
 | A4 | `adminInputState` (panel admin bot) tanpa kedaluwarsa dan tidak ikut `flowGuard`; state pencarian user tetap tersimpan | Teks admin berikutnya bisa tertelan alur lama. | Sedang |
@@ -44,7 +44,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | C5 | Sinkronkan data lama | Lihat D2 (koreksi donasi) dan nasib daget lama yang `draw_at`-nya mungkin bergeser. |
 
 ### D. Urutan di produksi (belum dijalankan)
-1. Backup DB. 2. Cek skema produksi terhadap A1; jalankan `migrations/003` (`showme_requests`) dan `004` (kolom reveal `anonymous_chats`) serta migrasi lain yang kurang. 3. Koreksi donasi lama: `SELECT id, quantity, price, total_amount FROM donations WHERE quantity > 1;` lalu `UPDATE donations SET total_amount = price WHERE quantity > 1;` (karena `price` Trakteer = total). 4. Cek tipe `confessions.status` (bila ENUM, penandaan `deleted` oleh laporan gagal diam-diam). 5. Isi env (A2). 6. Deploy, lalu jalankan daftar B.
+1. Backup DB. 2. `npm run db:check` (hanya menampilkan selisih), baca hasilnya, lalu `npm run db:sync`. Ini sudah mencakup isi `migrations/003` (`showme_requests`) dan `004` (kolom reveal) serta semua tabel/kolom lain yang kurang; `migrations/001-004` tidak perlu dijalankan terpisah. 3. Koreksi donasi lama: `SELECT id, quantity, price, total_amount FROM donations WHERE quantity > 1;` lalu `UPDATE donations SET total_amount = price WHERE quantity > 1;` (karena `price` Trakteer = total). 4. Cek tipe `confessions.status` (bila ENUM, penandaan `deleted` oleh laporan gagal diam-diam). 5. Isi env (A2). 6. Deploy, lalu jalankan daftar B.
 
 ## 2. Tabel fitur
 
@@ -575,3 +575,22 @@ Terbuka:
 1. Alur admin lain (`adminInputState` di panel admin, draf broadcast) memiliki mekanisme sendiri (broadcast kedaluwarsa 10 menit; `adminInputState` belum) dan tidak ikut dibatalkan oleh `flowGuard`.
 2. Sesi Telegraf berada di memori: restart bot menghapus semua alur yang sedang berjalan (user harus menekan tombol lagi).
 3. Teks yang diketik saat TIDAK ada alur apa pun diabaikan tanpa balasan (tidak ada petunjuk "ketik /start").
+
+## Sinkronisasi skema (A1)
+Dibuat: `src/db/schema-spec.js` (spesifikasi skema yang dibutuhkan kode: 26 tabel), `src/db/schema-sync.js` (rencana + penerapan), `scripts/db-sync.js`, perintah `npm run db:check` dan `npm run db:sync`. Test: `tests/features/schema-sync.test.js` (15 test, memakai database sementara `menfess_bot_sync_test`).
+Cara pakai (di mesin yang `.env`-nya menunjuk DB produksi/target; **backup dulu**):
+- `npm run db:check` — menampilkan rencana beserta SQL-nya, TIDAK mengubah apa pun; kode keluar 1 bila ada selisih.
+- `npm run db:sync` — menerapkan rencana lalu memverifikasi ulang (rencana kedua harus kosong).
+Yang dilakukan (hanya menambah / melonggarkan, tidak pernah menghapus):
+- **Membuat tabel yang belum ada** (`IF NOT EXISTS`, tanpa collation eksplisit agar jalan di MySQL 8 maupun MariaDB), dengan FK ke `users.telegram_id` untuk tabel baru yang punya FK di DB bergaya README.
+- **Menambah kolom yang hilang** pada tabel yang sudah ada (mis. `users.rank`, `free_menfess_balance`, `referrer_id`, `is_cofounder`, `confession_count`, kolom daget baru, kolom reveal `anonymous_chats`).
+- **Melonggarkan 7 kolom yang menghalangi kode** bila ditemukan: `user_bans.banned_by` NOT NULL -> NULL (suspend lewat panel web tidak punya akun Telegram; di DB bergaya README INSERT-nya GAGAL), `confessions.status` ENUM tanpa `'deleted'` (penandaan oleh laporan admin gagal diam-diam), dan kolom lama `dagetan.message_id/creator_id/amount` serta `daget_winners.winner_id/amount` yang NOT NULL tanpa default (INSERT daget gagal).
+- **Menyalin rank lama:** bila `users.rank` baru ditambahkan dan ada `users.rank_id` + tabel `ranks`, nilai `users.rank` diisi dari `LOWER(ranks.name)` (agar user tidak turun ke 'member' diam-diam). Rank yang dipakai harus punya baris di `rank_confession_limits` (tambah lewat panel admin > Kelola Definisi Rank).
+- **Mengisi baris wajib** (`INSERT IGNORE`): rank `member` di `rank_confession_limits` dan 5 baris level di `referral_rewards` (reward 0; admin hanya bisa UPDATE, tidak ada INSERT).
+Tidak disentuh: tabel lama yang tak dipakai kode (`chat_sessions`, `anonymous_messages`, `reveal_status`, `ranks`), tipe `DECIMAL(10,2)` pada dompet/transaksi bila itu yang ada (pecahan reward 2 desimal tetap muat), data apa pun.
+Verifikasi:
+- Test menjalankan sinkronisasi pada (a) DB kosong -> 26 tabel + seed, rencana kedua kosong, dijalankan dua kali aman; (b) DB bergaya README lama (tanpa `users.rank`, enum lama, `banned_by` NOT NULL, daget bentuk lama) -> semua selisih diperbaiki, data lama utuh, rank 'Gold' -> 'gold', dan INSERT yang tadinya gagal kini berhasil; (c) rencana tidak berisi DROP/DELETE/TRUNCATE/RENAME.
+- **Seluruh suite (1026 test + 2 dilewati) lulus pada DB test yang dibangun HANYA dari spesifikasi ini**: `TEST_SCHEMA_SOURCE=sync npm test`. Artinya spesifikasi mencakup semua tabel/kolom yang dibutuhkan kode. (`tests/schema.test.js` yang menguji skema test lama dilewati pada mode ini.)
+- `tests/global-setup.js` kini SELALU membuat ulang `menfess_bot_test` kosong sebelum test (hanya host lokal), sehingga tidak ada sisa dari mode lain.
+Belum diverifikasi: dijalankan terhadap DB produksi sungguhan (bentuknya tidak diketahui; README memuat DDL bergaya lama yang tidak memuat `rank_confession_limits`, `donations`, `dagetan`, dst.). Jalankan `npm run db:check` di salinan produksi dulu; bila hasilnya tidak sesuai harapan, kirimkan outputnya.
+Catatan: `migrations/001-004` tetap ada sebagai riwayat; `db:sync` tidak mencatat versi (idempoten berdasarkan isi skema, bukan nomor migrasi).

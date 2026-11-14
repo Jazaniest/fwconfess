@@ -199,7 +199,9 @@ describe('panel admin: statistik', () => {
 
   describe('repositori', () => {
     it('getSessionStats membaca anonymous_chats (bukan tabel lama chat_sessions)', async () => {
-      await db.query("INSERT INTO chat_sessions (confession_id, confessor_id, hitter_id, is_active) VALUES (1, 101, 102, 1)"); // tabel lama
+      // tabel lama (tidak ada di spesifikasi skema produksi): buat sementara hanya untuk membuktikan tidak dibaca
+      await db.query('CREATE TABLE IF NOT EXISTS chat_sessions (id INT AUTO_INCREMENT PRIMARY KEY, confession_id INT NOT NULL, confessor_id BIGINT NOT NULL, hitter_id BIGINT NOT NULL, is_active TINYINT(1) DEFAULT 1)');
+      await db.query("INSERT INTO chat_sessions (confession_id, confessor_id, hitter_id, is_active) VALUES (1, 101, 102, 1)");
       await db.query("INSERT INTO anonymous_chats (confession_id, confessor_id, hitter_id, status) VALUES (1, 101, 102, 'active'), (2, 101, 103, 'ended')");
       const s = await ChatRepo.getSessionStats();
       expect(s).toMatchObject({ total: 2, active: 1, completed: 1, messages: 0, reveals: 0 });
