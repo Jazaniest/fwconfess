@@ -21,12 +21,68 @@ function isActiveMember(chatMember) {
   return chatMember.status === 'restricted' && chatMember.is_member !== false;
 }
 
+// ─── Cache ───────────────────────────────────────────────────────────────────
+// Setiap cek memanggil getChatMember dua kali (channel + grup). Hanya hasil "ANGGOTA" yang di-cache, supaya:
+//  - user yang baru bergabung lalu menekan "Cek Keanggotaan" langsung lolos (hasil "bukan anggota"/error tidak disimpan);
+//  - kerugiannya hanya user yang baru keluar masih lolos paling lama TTL.
+// Permintaan yang sedang berjalan untuk kunci yang sama digabung (lonjakan klik bersamaan = satu panggilan).
+// Di memori: satu instance bot (sama seperti cache config). TTL lewat env MEMBERSHIP_CACHE_TTL_MS (0 = mati).
+const DEFAULT_CACHE_TTL_MS = 60_000;
+const MAX_CACHE_ENTRIES = 5000;
+const memberCache = new Map(); // "chatId:userId" -> expiresAt (epoch ms)
+const inFlight = new Map(); // "chatId:userId" -> Promise<{member, error}>
+
+function cacheTtlMs() {
+  const raw = process.env.MEMBERSHIP_CACHE_TTL_MS;
+  if (raw === undefined || raw === '') return DEFAULT_CACHE_TTL_MS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_CACHE_TTL_MS;
+}
+
+/** Kosongkan cache (dipakai test, dan bila perlu memaksa cek ulang). */
+export function clearMembershipCache() {
+  memberCache.clear();
+  inFlight.clear();
+}
+
+function rememberMember(key, ttl) {
+  if (memberCache.size >= MAX_CACHE_ENTRIES) {
+    const now = Date.now();
+    for (const [k, exp] of memberCache) if (exp <= now) memberCache.delete(k);
+    // Masih penuh (semua belum kedaluwarsa): buang yang tertua (Map menjaga urutan sisip).
+    while (memberCache.size >= MAX_CACHE_ENTRIES) memberCache.delete(memberCache.keys().next().value);
+  }
+  memberCache.set(key, Date.now() + ttl);
+}
+
 /**
- * Cek satu chat. Mengembalikan { member, error }:
+ * Cek satu chat (dengan cache). Mengembalikan { member, error }:
  *  - error=false, member=false: user memang bukan anggota (termasuk "user not found" dari Telegram)
  *  - error=true: pengecekan GAGAL (jaringan, 429, bot bukan admin / chat tidak ditemukan, env kosong, dst.)
  */
 async function checkOne(ctx, chatId, userId) {
+  const ttl = cacheTtlMs();
+  if (ttl <= 0) return fetchOne(ctx, chatId, userId);
+
+  const key = `${chatId}:${userId}`;
+  const expiresAt = memberCache.get(key);
+  if (expiresAt !== undefined) {
+    if (expiresAt > Date.now()) return { member: true, error: false };
+    memberCache.delete(key);
+  }
+  if (inFlight.has(key)) return inFlight.get(key);
+
+  const pending = fetchOne(ctx, chatId, userId)
+    .then((result) => {
+      if (result.member) rememberMember(key, ttl);
+      return result;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, pending);
+  return pending;
+}
+
+async function fetchOne(ctx, chatId, userId) {
   try {
     const chatMember = await ctx.telegram.getChatMember(chatId, userId);
     return { member: isActiveMember(chatMember), error: false };

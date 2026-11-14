@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **41 file / 1210 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **41 file / 1219 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -18,7 +18,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A7 | ~~Rank buatan admin di formatter~~ **SELESAI (kode)**: kolom `rank_confession_limits.emoji`, tombol "Ubah Emoji" di panel, cache di formatter, fallback 🏅; label rank sudah memakai nama apa adanya. Menonaktifkan rank tidak memindahkan pemegangnya (keputusan, dites). Lihat "Emoji rank buatan admin (A7)". | Kolom `emoji` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
 | A8 | ~~Daget: batal + hadiah~~ **SELESAI**: admin bisa membatalkan daget aktif (konfirmasi, diumumkan ke channel); kolom `dagetan.prize` + langkah hadiah di wizard (5 langkah). "Ubah" sengaja tidak dibuat (batal + buat ulang). Lihat "Daget: batal + hadiah (A8)". | Kolom `prize` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
 | A9 | ~~Donasi: agregasi donatur~~ **SELESAI**: donatur anonim tidak lagi diranking di Top Donator (ringkasan terpisah "Donasi anonim"), nama digabung tanpa peduli spasi tepi/huruf besar. Donasi sengaja TIDAK dikaitkan ke akun (ID dari teks Trakteer bisa dipalsukan). Lihat "Donasi: agregasi donatur (A9)". | Tanpa perubahan skema; cukup restart bot. | **Restart bot** |
-| A10 | Cache keanggotaan channel/grup (`getChatMember` dipanggil 2x per aksi terproteksi) | Rentan batas laju Telegram saat ramai. | Rendah |
+| A10 | ~~Cache keanggotaan~~ **SELESAI**: hasil "anggota" di-cache 60 dtk per (chat, user) + permintaan bersamaan digabung; "bukan anggota"/gagal tidak di-cache. Lihat "Cache keanggotaan channel/grup (A10)". | Tanpa perubahan skema; restart bot. `.env` boleh kosong (opsional `MEMBERSHIP_CACHE_TTL_MS`). | **Restart bot** |
 | A11 | Kemungkinan balapan: dua chat aktif untuk satu pemilik menfess (Hit Me bersamaan); Telegraf `handlerTimeout` 90 dtk untuk handler lambat selain broadcast | Jarang, belum terbukti. | Rendah |
 
 ### B. Perlu Anda uji sendiri (butuh dunia nyata; test otomatis tidak bisa)
@@ -51,7 +51,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | Fitur | Berkas utama | Prioritas | Status | Catatan |
 |---|---|---|---|---|
 | Bootstrap server + keep-alive | server.js, src/app.js, src/bot.js | P1 | verified | server.test.js + server-main.test.js (50). Belum: Telegram asli, deploy di proxy (B5) |
-| Middleware (session, maintenance, ban, badge, admin, private-chat, membership) | src/middleware/*.js | P1 | verified | bot-router.test.js, confess.test.js (ban), middleware.test.js (30). Cache keanggotaan: A10 |
+| Middleware (session, maintenance, ban, badge, admin, private-chat, membership) | src/middleware/*.js | P1 | verified | bot-router.test.js, confess.test.js (ban), middleware.test.js (30). Cache keanggotaan: A10 (selesai) |
 | /start, menu utama, cek membership | src/commands/start.js | P1 | verified | start.test.js (36+) |
 | /rules, /privacy, bantuan | src/commands/start.js | P3 | verified | start.test.js (help_* dan /rules, /privacy) |
 | Registrasi | src/commands/register.js | P1 | verified | register.test.js (23). Reward referral TIDAK saat daftar |
@@ -558,7 +558,7 @@ Perubahan:
 - **`adminMiddleware`:** memanggil `answerCbQuery` tanpa memeriksa jenis update -> error bila dipakai pada perintah; `ctx.from.id` melempar untuk update tanpa pengirim. Kini perintah dibalas pesan biasa, update tanpa pengirim ditolak diam-diam, kegagalan membalas tidak menjadi error.
 - **`privateChatOnly`:** gagal membalas di grup (bot dibisukan/dikeluarkan) atau update tanpa chat (inline query) menjadi error handler; kini ditangkap/diabaikan.
 Terbuka:
-1. Tidak ada cache keanggotaan: tiap perintah/tombol terproteksi memanggil `getChatMember` dua kali (rentan batas laju Telegram pada lonjakan).
+1. ~~Tidak ada cache keanggotaan~~ ditambahkan di A10.
 2. `src/utils/keyboard.js` (dead, memuat tautan channel/grup tertanam) sudah dihapus di A6.
 3. Keanggotaan hanya diperiksa pada /start, /menfess, dan edit profil; fitur lain (hit me, show me, daget, rank, top up) tidak mewajibkan keanggotaan.
 4. Urutan middleware global (`maintenance -> ban -> badge`) tidak mengecek keanggotaan; pengecekan dilakukan per perintah.
@@ -693,3 +693,16 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **Keputusan: donasi tidak dikaitkan ke akun Telegram** (`user_id` tetap NULL). Webhook Trakteer hanya membawa nama dan pesan bebas yang diketik donatur; mengambil ID Telegram dari situ bisa dipalsukan (siapa pun bisa menulis ID orang lain) dan akan memberi lencana/peringkat ke akun yang salah. Konsekuensi yang diterima: dua orang yang memakai nama sama dihitung satu, dan donasi tidak masuk leaderboard mingguan (sesuai `docs/01`). Bila kelak dibutuhkan, rancangannya harus berupa tautan yang diverifikasi (mis. kode tautan sekali pakai dari bot).
 - **Test**: `donasi.test.js` 35 -> 48 test (9 di antaranya gagal pada kode lama): anonim tidak diranking walau totalnya terbesar, hanya-anonim, variasi nama anonim, nama mirip, penggabungan spasi/huruf besar, statistik nol, anonim tetap di Donasi Terbaru dan total.
 - Tidak ada perubahan skema; tidak perlu `db:sync`.
+
+## Cache keanggotaan channel/grup (A10)
+
+- **Masalah**: `checkMembership` memanggil `getChatMember` dua kali (channel + grup) pada setiap /start, /menfess, edit profil, dan tombol "Cek Keanggotaan", tanpa cache. Saat ramai, ini mendekati batas laju Telegram, dan 429 membuat user dianggap belum bergabung.
+- **Perbaikan** (`src/middleware/membership.js`): cache di memori per (chat, user).
+  - **Hanya hasil "anggota" yang disimpan**, TTL bawaan 60 dtk (`MEMBERSHIP_CACHE_TTL_MS`, `0` = mati, nilai tak valid = bawaan). Hasil "bukan anggota" dan kegagalan pengecekan tidak pernah di-cache, jadi user yang baru bergabung lalu menekan "Cek Keanggotaan" langsung lolos, dan 429 tidak "menempel".
+  - **Permintaan bersamaan** untuk kunci yang sama digabung (klik beruntun = satu panggilan per chat).
+  - **Batas ukuran** 5000 entri (kedaluwarsa dibuang dulu, lalu yang tertua).
+  - `clearMembershipCache()` diekspor (test / paksa cek ulang).
+- **Konsekuensi yang diterima**: user yang baru keluar dari channel/grup masih lolos paling lama 60 dtk. Cache di memori: satu instance bot (sama seperti cache config); beberapa instance masing-masing punya cache sendiri.
+- **Tidak diubah**: `badge-enforcer.js` memanggil `getChatMember` per pesan teks di grup untuk membaca custom title; itu bukan cek keanggotaan dan bukan bagian A10.
+- **Test**: `middleware.test.js` 30 -> 39 (cache hit, kedaluwarsa, "bukan anggota"/error tidak di-cache, per user dan per chat, permintaan bersamaan, TTL 0/tak valid, clear, batas ukuran). `tests/setup.js` mematikan cache secara bawaan (`MEMBERSHIP_CACHE_TTL_MS=0`) agar test lain tidak saling bocor. `.env.example` diperbarui.
+- Tanpa perubahan skema; tidak perlu `db:sync`. `.env` boleh dibiarkan kosong (bawaan 60 dtk).

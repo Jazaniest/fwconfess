@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { privateChatOnly } from '../../src/middleware/private-chat-only.js';
 import { adminMiddleware } from '../../src/middleware/admin-auth.js';
-import { checkMembership, showJoinRequirement, buildJoinRequirement, getJoinLinks } from '../../src/middleware/membership.js';
+import { checkMembership, showJoinRequirement, buildJoinRequirement, getJoinLinks, clearMembershipCache } from '../../src/middleware/membership.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
 import { textMessage, callbackQuery, command } from '../helpers/updates.js';
 
@@ -234,6 +234,121 @@ describe('membership', () => {
       const calls = bot.callsTo('getChatMember').map((c) => [String(c.payload.chat_id), c.payload.user_id]);
       expect(calls).toContainEqual([CHANNEL, 424242]);
       expect(calls).toContainEqual([GROUP, 424242]);
+    });
+  });
+
+  describe('cache keanggotaan (A10)', () => {
+    // ctx palsu: hanya telegram.getChatMember (checkMembership tidak memakai yang lain).
+    const makeCtx = (status = () => 'member') => {
+      const getChatMember = vi.fn(async (chatId, userId) => {
+        const s = status(String(chatId), userId);
+        if (s instanceof Error) throw s;
+        return { status: s, user: { id: userId } };
+      });
+      return { ctx: { telegram: { getChatMember } }, getChatMember };
+    };
+
+    beforeEach(() => {
+      process.env.MEMBERSHIP_CACHE_TTL_MS = '60000';
+      clearMembershipCache();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      process.env.MEMBERSHIP_CACHE_TTL_MS = '0'; // nilai bawaan test (tests/setup.js)
+      clearMembershipCache();
+    });
+
+    it('anggota di-cache: cek berikutnya tidak memanggil Telegram lagi', async () => {
+      const { ctx, getChatMember } = makeCtx();
+      const a = await checkMembership(ctx, U);
+      expect(getChatMember).toHaveBeenCalledTimes(2); // channel + grup
+      const b = await checkMembership(ctx, U);
+      expect(getChatMember).toHaveBeenCalledTimes(2);
+      expect(b).toEqual(a);
+      expect(b).toMatchObject({ isChannelMember: true, isGroupMember: true, error: false });
+    });
+
+    it('kedaluwarsa setelah TTL: dicek ulang ke Telegram', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const { ctx, getChatMember } = makeCtx();
+      await checkMembership(ctx, U);
+      vi.setSystemTime(Date.now() + 59_000);
+      await checkMembership(ctx, U);
+      expect(getChatMember).toHaveBeenCalledTimes(2);
+      vi.setSystemTime(Date.now() + 2_000); // total 61 dtk
+      await checkMembership(ctx, U);
+      expect(getChatMember).toHaveBeenCalledTimes(4);
+    });
+
+    it('"bukan anggota" TIDAK di-cache: user yang baru bergabung langsung lolos saat cek ulang', async () => {
+      let joined = false;
+      const { ctx, getChatMember } = makeCtx(() => (joined ? 'member' : 'left'));
+      expect(await checkMembership(ctx, U)).toMatchObject({ isChannelMember: false, isGroupMember: false });
+      joined = true;
+      expect(await checkMembership(ctx, U)).toMatchObject({ isChannelMember: true, isGroupMember: true, error: false });
+      expect(getChatMember).toHaveBeenCalledTimes(4);
+    });
+
+    it('kegagalan pengecekan TIDAK di-cache dan tetap fail closed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let down = true;
+      const { ctx } = makeCtx(() => (down ? tgError('Too Many Requests', 429) : 'member'));
+      expect(await checkMembership(ctx, U)).toMatchObject({ isChannelMember: false, error: true });
+      down = false;
+      expect(await checkMembership(ctx, U)).toMatchObject({ isChannelMember: true, isGroupMember: true, error: false });
+    });
+
+    it('cache per user dan per chat: anggota channel saja di-cache, grup tetap dicek tiap kali', async () => {
+      const { ctx, getChatMember } = makeCtx((chat) => (chat === String(CHANNEL) ? 'member' : 'left'));
+      await checkMembership(ctx, U);
+      await checkMembership(ctx, U);
+      const perChat = (chat) => getChatMember.mock.calls.filter(([c]) => String(c) === String(chat)).length;
+      expect(perChat(CHANNEL)).toBe(1);
+      expect(perChat(GROUP)).toBe(2);
+      await checkMembership(ctx, 777); // user lain: tidak ikut cache U
+      expect(perChat(CHANNEL)).toBe(2);
+    });
+
+    it('permintaan bersamaan untuk user yang sama digabung (satu panggilan per chat)', async () => {
+      const { ctx, getChatMember } = makeCtx();
+      const results = await Promise.all(Array.from({ length: 8 }, () => checkMembership(ctx, U)));
+      expect(getChatMember).toHaveBeenCalledTimes(2);
+      for (const r of results) expect(r).toMatchObject({ isChannelMember: true, isGroupMember: true });
+    });
+
+    it('MEMBERSHIP_CACHE_TTL_MS=0 mematikan cache; nilai tak valid memakai bawaan 60 dtk', async () => {
+      process.env.MEMBERSHIP_CACHE_TTL_MS = '0';
+      const off = makeCtx();
+      await checkMembership(off.ctx, U);
+      await checkMembership(off.ctx, U);
+      expect(off.getChatMember).toHaveBeenCalledTimes(4);
+
+      for (const bad of ['abc', '-5', '']) {
+        process.env.MEMBERSHIP_CACHE_TTL_MS = bad;
+        clearMembershipCache();
+        const { ctx, getChatMember } = makeCtx();
+        await checkMembership(ctx, U);
+        await checkMembership(ctx, U);
+        expect(getChatMember).toHaveBeenCalledTimes(2);
+      }
+    });
+
+    it('clearMembershipCache memaksa cek ulang', async () => {
+      const { ctx, getChatMember } = makeCtx();
+      await checkMembership(ctx, U);
+      clearMembershipCache();
+      await checkMembership(ctx, U);
+      expect(getChatMember).toHaveBeenCalledTimes(4);
+    });
+
+    it('ukuran cache dibatasi: entri tertua dibuang saat penuh, yang baru tetap ter-cache', async () => {
+      const { ctx, getChatMember } = makeCtx();
+      for (let id = 1; id <= 2600; id++) await checkMembership(ctx, id); // 2 entri per user = 5200 > batas 5000
+      const before = getChatMember.mock.calls.length;
+      await checkMembership(ctx, 2600); // terbaru: masih di cache
+      expect(getChatMember.mock.calls.length).toBe(before);
+      await checkMembership(ctx, 1); // tertua: sudah dibuang
+      expect(getChatMember.mock.calls.length).toBe(before + 2);
     });
   });
 

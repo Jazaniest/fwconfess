@@ -16,6 +16,7 @@ process.env.AD_WEBSITE_URL = 'https://ads.example.test';
 process.env.AD_CALLBACK_SECRET = 'test-ad-secret';
 process.env.SESSION_SECRET = 'test-session-secret';
 process.env.DB_NAME = 'menfess_bot_test';
+process.env.MEMBERSHIP_CACHE_TTL_MS = '0'; // cache keanggotaan mati di test (test cache menyetel sendiri)
 delete process.env.BOT_WEBHOOK_URL;
 
 // Blokir semua HTTP keluar yang tidak di-mock (nock). Loopback tetap boleh
