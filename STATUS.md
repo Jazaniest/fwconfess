@@ -1,53 +1,85 @@
 # STATUS
 
-Peta dibuat dari grep + lint.txt, tanpa membaca isi penuh. Semua status awal `unverified` kecuali ditandai lain. Kode di `.claude/worktrees/**` diabaikan.
+Diperbarui setelah audit menyeluruh. Suite: **35 file / 1013 test lulus** (`npm test`), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
-| Fitur | File:baris | Dependensi | Prioritas | Status | Catatan |
-|---|---|---|---|---|---|
-| Bootstrap server + keep-alive | server.js; src/app.js; src/bot.js startBot | Express, bot | P1 | verified | 50 test di tests/features/server.test.js + server-main.test.js. Lihat "Verifikasi bootstrap server". Belum dicoba: polling/webhook ke Telegram asli, deploy di belakang proxy |
-| Middleware session/maintenance/ban/badge | src/bot.js:36-39; src/middleware/*.js | DB, config | P1 | verified | 34 test di tests/features/bot-router.test.js (6 gagal di kode lama). Lihat "Verifikasi rakitan bot" |
-| /start, menu utama, cek membership | src/commands/start.js:74,107,137 | DB, Telegram API | P1 | verified | 36 test di tests/features/start.test.js. Lihat "Verifikasi /start" |
-| Registrasi (/register, gender, teks) | src/commands/register.js:14,49,86 | DB | P1 | verified | 23 test di tests/features/register.test.js lulus (alur penuh, input bermasalah, kode referral dari /start). Lihat "Verifikasi registrasi". Produksi: kolom `users.referrer_id` harus ada |
-| Kirim menfess (btn_confess, /menfess, /cancel) | src/commands/confess.js:37,86; start.js:94 | DB, channel Telegram | P1 | verified | Tombol -> teks -> DB -> grup diskusi -> channel -> tombol, diuji 50 test (tests/features/confess.test.js, tests/repositories/confession.repo.test.js) dengan Telegram di-stub. Belum diuji: command `/menfess` (start.js:94), pengiriman ke Telegram asli. Pertanyaan terbuka 1-5 dan 7 sudah diputuskan & diperbaiki (lihat "Keputusan menfess"); #6 (escape Markdown) dites manual oleh pemilik, belum dikonfirmasi |
-| Router teks global (chat/register/confess/profil) | src/bot.js setupBot; src/utils/flow-state.js | DB | P1 | verified | bot-router.test.js + text-router.test.js (20 test, 7 gagal di kode lama). Prioritas: chat anonim > edit origin > registrasi > menfess > daget; satu alur aktif, kedaluwarsa 10 menit. Lihat "Verifikasi router teks" |
-| Komentar menfess | src/handlers/comment/comment.js:156 | DB, grup diskusi | P1 | verified (sebagian) | 13 test di tests/features/comment.test.js lulus; lint `no-unreachable` (catch di stub `findConfessionAuthor`/`getCommentStats`) diperbaiki. Lihat "Verifikasi komentar". Belum diuji di Telegram asli (format URL) |
-| Show me (minta/setuju/tolak) | src/handlers/showme/showme.js:112,238,298 | DB, Telegram | P2 | verified | 51 test di tests/features/showme.test.js lulus. Tombol dari menfess kini memakai channel_message_id. Lihat "Verifikasi Show Me" & "Keputusan Show Me" |
-| Lapor konten | src/handlers/report/report.js | DB | P2 | verified | 23 test di tests/features/report.test.js (9 gagal di kode lama). Lihat "Verifikasi lapor konten". Sisi admin dites di admin-reports.test.js |
-| Hit me / superhit (mulai chat anonim) | src/commands/hitme.js:33,72 | DB, ekonomi (koin) | P1 | verified | 51 test di tests/features/hitme.test.js lulus (46 gagal di kode lama). Lihat "Verifikasi Hit me / chat anonim". Produksi: tabel `anonymous_chats`, `hitme_requests` (README.md) harus ada |
-| Persetujuan hit me | src/handlers/chat/request-manager.js:29,34 | DB | P1 | verified | Terima/tolak, antrian, Super Hit duluan, kedaluwarsa 10 menit (job). Tercakup di hitme.test.js |
-| Chat anonim (endchat, end_chat, continue) | src/commands/hitme.js:289-309 | DB | P1 | verified | Relay pesan, /endchat, tombol end_chat_<id>, cleanup sesi tak aktif. Router teks di src/bot.js belum dites (butuh startBot) |
-| Reveal identitas | src/handlers/chat/reveal-manager.js | DB | P2 | verified | Dipindah ke `anonymous_chats` (kolom `reveal_requested_by`, `revealed_at`); 20 test di tests/features/reveal.test.js. **Produksi perlu migrasi 004.** Lihat "Reveal identitas (dipindah)" |
-| Command debug chat (chatstatus, forceend, debugchat, syncsessions, forceuser, force_cleanup) | src/commands/hitme.js:350-431 | DB | P3 | verified | Dibatasi `ADMIN_ID` (env). Tercakup di hitme.test.js |
-| Profil + edit + privasi | src/commands/profile.js; src/handlers/profile.handler.js | DB | P2 | verified | 46 test di tests/features/profile.test.js (30 gagal di kode lama). Lihat "Verifikasi profil + privasi" |
-| Saldo / topup | src/commands/economy.js:6,64,65,70 | DB, payment (Trakteer) | P1 | verified (belum dicoba di Trakteer asli) | 36 test di tests/features/topup.test.js. Lihat "Top up koin" |
-| Webhook pembayaran Trakteer | src/routes/payment.js:35 | payment, DB | P1 | verified (secret + idempotensi) | Secret aktif lagi (fail closed), donasi & rank idempoten, 15 test di tests/features/payment.test.js. Masih: tabel `referral_payouts` & kolom `users.referrer_id` belum ada (referral di payment gagal diam-diam); `COIN_PACKAGES`, `EconomyRepo`, `LeaderboardRepo` tidak dipakai. Lihat "Perbaikan keamanan webhook" |
-| Top-up koin via webhook | src/routes/payment.js handleCoinTopup | payment, ekonomi | P1 | implemented (belum diuji dengan Trakteer asli) | Format `TOPUP;{item};{userId}` di supporter_message (sama pola dengan UPGRADE). Lihat "Top up koin" |
-| Rank (/rank, beli dengan koin) | src/commands/rank.js | DB, ekonomi | P2 | verified | 25 test di tests/features/rank.test.js (13 gagal di kode lama). Lihat "Verifikasi rank". Beli via Rupiah = webhook (payment.test.js) |
-| Tonton iklan (/tontoniklan) | src/commands/watchAd.js; src/repositories/ad.repo.js | DB, situs iklan eksternal | P2 | verified | 41 test di tests/features/watch-ad.test.js (20 gagal di kode lama). Lihat "Verifikasi tonton iklan". Produksi: migrations/001 harus sudah dijalankan |
-| Webhook iklan selesai | src/routes/adWebhook.js | DB, API eksternal | P2 | verified | Tercakup di watch-ad.test.js (secret, token, klaim ganda/paralel, batas harian saat klaim, atomik). Situs iklan asli belum dicoba |
-| Leaderboard | src/commands/leaderboard.js; src/repositories/leaderboard.repo.js | DB | P2 | verified | 34 test di tests/features/leaderboard.test.js (14 gagal di kode lama). Lihat "Verifikasi leaderboard". "Top Donatur" disembunyikan (donasi tidak dicatat) |
-| Cron reset mingguan | src/bot.js; src/jobs/weekly-reset.js | DB, Telegram | P2 | verified (job) | `runWeeklyReset` dites langsung (badge + pengumuman, pergantian tahun). Penjadwalan cron di `startBot()` ('1 0 * * 1') belum dites |
-| Cron bersih sesi chat/request | src/commands/hitme.js setupCleanup | DB | P2 | verified (sebagian) | Cron di bot.js dihapus (memanggil method yang tidak ada); interval 5 menit di hitme.js tercakup hitme.test.js |
-| Daget (undian hadiah) | src/handlers/daget.js; src/repositories/daget.repo.js | DB | P2 | verified | 60 test di tests/features/daget.test.js. Lihat "Verifikasi daget". Schema produksi `dagetan`/`daget_winners` harus punya kolom yang dipakai kode (lihat schema.missing.sql) |
-| Donasi (/donasi) | src/handlers/donasi/donasi.js; src/routes/payment.js handleDonation | API/DB (Trakteer) | P3 | verified (sebagian) | 35 test di tests/features/donasi.test.js (20 gagal di kode lama). Lihat "Verifikasi donasi". `price` = total (dikonfirmasi); data lama perlu dikoreksi manual, lihat bawah |
-| Cari tag (/caritagar, /tag) | src/commands/search.js; src/repositories/confession.repo.js | DB | P3 | verified | 28 test di tests/features/search-tag.test.js (24 gagal di kode lama). Lihat "Verifikasi cari tag". Fitur dimatikan secara default (`feature_tagging_enabled`) |
-| /rules, /privacy, bantuan | src/commands/start.js:101,102,117 | murni logika | P3 | unverified | |
-| Panel admin bot (stats, user, ban, report, broadcast, rank CRUD, ratelimit, feature flag) | src/commands/admin.js; src/handlers/admin/*.js | DB, config | P2 | partial | Alur input teks (rate limit, rank, harga, promote, referral, iklan, cari user, ban/unban) dipulihkan & dites (29 test, tests/features/admin-panel.test.js). Laporan, broadcast, statistik, dan CRUD definisi rank kini dites (admin-reports/admin-broadcast/admin-stats/admin-rank-crud.test.js). Kelola user / detail user juga dites (admin-user-detail.test.js); semua bagian panel admin bot kini punya test. Lihat "Verifikasi panel admin" |
-| Admin: toggle referral | src/commands/admin.js:162 | config | P3 | verified | Tombol `admin_ref_toggle_feature` & `admin_ad_toggle_feature` kini berfungsi (import `configService`). Tercakup di start.test.js |
-| Referral rewards | src/services/referral.service.js | DB | P2 | verified (sebagian) | Reward cair saat pembelian rank pertama, via webhook Rupiah ATAU koin (`triggerReferralReward` kini di referral.service.js), bukan saat daftar. Service 5/5 test; trigger dites di rank.test.js & payment.test.js. Belum: reward multi-level/co-founder lewat trigger. Tabel `referral_rewards`, `referral_payouts` & kolom `users.referrer_id`, `is_cofounder` perlu ada di produksi |
-| Panel admin web (login, user, confession, report, chat, donasi, statistik, settings, suspend/activate) | src/routes/admin.js:54-208 | DB, EJS, bcrypt, session | P3 | partial | halaman user/statistik ikut terdampak kolom `users.confession_count` dan tabel `dagetan` (kolom `status` ada, aman). `ejs` dilaporkan knip tidak terpakai langsung (dipakai via view engine) |
-| Middleware admin/ban/membership/private-chat | src/middleware/*.js | DB | P2 | verified | admin-auth, private-chat-only, membership: 30 test di tests/features/middleware.test.js; ban di confess.test.js; maintenance/badge/isAdmin di bot-router.test.js. Lihat "Verifikasi middleware" |
-| `src/utils/keyboard.js` | src/utils/keyboard.js | - | P3 | dead | knip: file tidak dipakai |
-| `test.js` (root) | test.js | - | P3 | dead | knip: file tidak dipakai, bukan test vitest |
-| `src/commands/database.js` | src/commands/database.js | DB | P3 | unverified | Banyak export tak terpakai (`dbCreateDaget`, `dbGetDagetById`, dll.; knip 59 unused exports) |
-| Format teks (formatters) | src/utils/formatters.js | murni logika | P3 | fixed | lint `no-useless-escape` diperbaiki (perilaku sama); `escLegacyMd` ditambah untuk parse_mode Markdown |
-| Start: blok kosong | src/commands/start.js:140 | - | P3 | fixed | `no-empty` diperbaiki (deleteMessage `.catch`) |
+Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
-## Temuan lintas fitur
-- lint.txt: 112 masalah (18 error), sebagian besar di salinan `.claude/worktrees/` (harus dikecualikan di eslint/knip).
-- `supertest` devDependency tidak dipakai; tests/features kosong, tes hanya ada untuk repo/service.
-- `src/jobs/subscription-cleanup.js` diimpor di worktree tapi tidak ada di `src/` (unresolved import `../services/logger.js` hanya di worktree).
-- Cakupan tes: confession, config, economy, referral; belum ada tes handler.
+## 1. Ringkasan tindakan
+
+### A. Perlu difinalkan / diperbaiki (pekerjaan kode, belum dikerjakan)
+| # | Pekerjaan | Mengapa | Prioritas |
+|---|---|---|---|
+| A1 | **Migrasi produksi resmi** untuk semua tabel/kolom yang selama ini hanya diasumsikan di `tests/schema.missing.sql`: `user_bans`, `action_rate_limits`, `referral_rewards`, `referral_payouts`, `processed_payments`, `ad_view_tokens`, `ad_view_history`, kolom `users.confession_count/referrer_id/is_cofounder/free_menfess_balance`, `confessions.status`, kolom baru `dagetan`/`daget_winners`, `user_wallets.balance` dan `coin_transactions.amount` DECIMAL. Hanya `migrations/001-004` yang ada. | Kode memakai semuanya; bila ada yang belum ada di DB produksi, fitur terkait gagal (sering diam-diam). Cek dulu dengan `DESCRIBE`/`SHOW TABLES` di DB produksi. | **Tinggi** |
+| A2 | `.env.example` + validasi env saat start (`BOT_TOKEN`, `TARGET_CHANNEL_ID`, `DISCUSSION_GROUP_ID`, `TRAKTEER_*`, `ADMIN_ID`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`, `AD_*`, `APP_URL`, `BOT_MODE`, `BOT_WEBHOOK_URL`, opsional `CHANNEL_URL`, `GROUP_URL`, `TRUST_PROXY`, `BROADCAST_DELAY_MS`). | Salah satu env kosong baru ketahuan saat fitur dipakai. | Tinggi |
+| A3 | Penyimpanan sesi di MySQL/Redis (sesi admin web, sesi Telegraf, alur teks, pembatas login) | Semuanya di memori: restart bot menghapus alur yang berjalan dan sesi admin; tidak aman bila lebih dari satu instance. | Sedang |
+| A4 | `adminInputState` (panel admin bot) tanpa kedaluwarsa dan tidak ikut `flowGuard`; state pencarian user tetap tersimpan | Teks admin berikutnya bisa tertelan alur lama. | Sedang |
+| A5 | Panel admin web: halaman users, confessions, donations, settings baru dites sebatas bisa dirender; `POST /admin/settings` belum dites | Aksi tulis di web belum terbukti. | Sedang |
+| A6 | Pembersihan kode mati: `src/utils/keyboard.js`, `test.js` (root), view `broadcast*.ejs`/`blacklist.ejs`/`logs.ejs`, fungsi lama `chat.repo.js` (`chat_sessions`, `anonymous_messages`, `reveal_status`), alias `Database.*` yang tak dipakai | Mengurangi kebingungan (dua sistem chat, dua sistem config). | Rendah |
+| A7 | Rank buatan admin belum dikenal `ALL_RANKS`/emoji/label di `utils/formatters.js` (statis); menonaktifkan/menghapus rank tidak mengubah rank user yang sudah memilikinya | Tampilan rank buatan admin kurang rapi. | Rendah |
+| A8 | Daget: tidak ada batal/ubah setelah dibuat; hadiah tidak ada di model data (hanya judul) | Fitur minimal. | Rendah |
+| A9 | Donasi: "Top Donator" digabung per nama (semua donatur tanpa nama menjadi satu "Anonim"); donasi tidak dikaitkan ke akun | Sesuai docs, tetapi kurang akurat. | Rendah |
+| A10 | Cache keanggotaan channel/grup (`getChatMember` dipanggil 2x per aksi terproteksi) | Rentan batas laju Telegram saat ramai. | Rendah |
+| A11 | Kemungkinan balapan: dua chat aktif untuk satu pemilik menfess (Hit Me bersamaan); Telegraf `handlerTimeout` 90 dtk untuk handler lambat selain broadcast | Jarang, belum terbukti. | Rendah |
+
+### B. Perlu Anda uji sendiri (butuh dunia nyata; test otomatis tidak bisa)
+| # | Uji | Yang diperiksa |
+|---|---|---|
+| B1 | **Bot di Telegram asli**: jadikan bot admin channel + grup diskusi (hak: kirim/hapus pesan, ubah info/title anggota). Jalankan `/register` -> `/start` -> Kirim Menfess dengan dua akun | Menfess terbit di channel + grup diskusi + tombol (Komentar, Report, Hit Me, Show Me); **render Markdown di klien Telegram** (nama/asal berisi `_` `*`, hashtag, titik dan tanda hubung — `escMd` bergaya MarkdownV2 dipakai pada parse_mode Markdown biasa, masih "dites manual pemilik, belum dikonfirmasi"); tautan `t.me/c/...` dan "Lihat Menfess" membuka pesan yang benar |
+| B2 | **Hit Me / chat anonim / Reveal** dengan dua akun nyata | Permintaan -> setuju -> relay dua arah -> End Chat -> Reveal (mutual); batas harian per rank |
+| B3 | **Trakteer asli**: kirim uji webhook dari dashboard (Integrasi > Webhook), lalu bayar nominal kecil | Header `X-Webhook-Token` cocok dengan `TRAKTEER_WEBHOOK_SECRET`; bentuk payload (`supporter_message`, `quantity`, `price` = total); pembelian rank `UPGRADE;rank;userId`, top up `TOPUP;item;userId` (quantity = harga/1000), donasi biasa; kirim ulang `transaction_id` tidak menggandakan |
+| B4 | **Situs iklan asli**: `AD_WEBSITE_URL`, `AD_CALLBACK_SECRET` | `/tontoniklan` -> buka tautan -> situs memanggil `POST /webhook/iklan-selesai` -> menfess gratis bertambah; batas harian |
+| B5 | **Mode deploy**: polling vs webhook (`BOT_MODE`, `BOT_WEBHOOK_URL` HTTPS), reverse proxy (`TRUST_PROXY`), `npm start`, Ctrl+C (penutupan bersih) | Bot menjawab; port terpakai ditolak dengan pesan jelas |
+| B6 | **Panel admin web**: buat hash dengan `npm run hash-password`, isi `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH`, login lewat HTTPS | Login, 5 salah = terkunci 15 menit, Users/Reports/Chat/Statistik tampil, suspend/aktifkan user, ubah Settings |
+| B7 | **Cron reset mingguan** (Senin 00:01) | Pengumuman pemenang dan badge muncul; **cek zona waktu server** (lihat C1) |
+| B8 | **Panel admin bot** di akun admin: laporan -> hapus menfess dari channel, broadcast ke 1-2 akun uji, ban/unban, CRUD rank, daget (buat -> undi) | Hasilnya sama dengan yang diharapkan di klien Telegram |
+| B9 | **Migrasi pada salinan DB produksi** (ada `backup_sebelum_003.sql`) sebelum menjalankannya di produksi | Tidak ada kolom/tabel yang bentrok |
+
+### C. Keputusan yang masih Anda pegang
+| # | Keputusan | Pilihan / catatan |
+|---|---|---|
+| C1 | **Zona waktu server** | Cron mingguan dan batas minggu leaderboard mengikuti zona waktu SERVER (UTC = Senin 07:01 WIB). `TZ=Asia/Jakarta` menyelesaikannya tetapi mengubah cara DATETIME lama dibaca (mis. `dagetan.draw_at`); uji di salinan dulu. |
+| C2 | Wajib anggota channel/grup di fitur selain /start, /menfess, edit profil | Sekarang Hit Me, Show Me, daget, rank, top up tidak mewajibkan keanggotaan. |
+| C3 | Tindakan atas laporan | Belum ada auto-hide setelah N laporan, notifikasi ke admin saat laporan masuk, atau batas laporan per user. Penulis menfess yang dihapus tidak diberi tahu. |
+| C4 | Hapus file mati (A6) | Ya/tidak. |
+| C5 | Sinkronkan data lama | Lihat D2 (koreksi donasi) dan nasib daget lama yang `draw_at`-nya mungkin bergeser. |
+
+### D. Urutan di produksi (belum dijalankan)
+1. Backup DB. 2. Cek skema produksi terhadap A1; jalankan `migrations/003` (`showme_requests`) dan `004` (kolom reveal `anonymous_chats`) serta migrasi lain yang kurang. 3. Koreksi donasi lama: `SELECT id, quantity, price, total_amount FROM donations WHERE quantity > 1;` lalu `UPDATE donations SET total_amount = price WHERE quantity > 1;` (karena `price` Trakteer = total). 4. Cek tipe `confessions.status` (bila ENUM, penandaan `deleted` oleh laporan gagal diam-diam). 5. Isi env (A2). 6. Deploy, lalu jalankan daftar B.
+
+## 2. Tabel fitur
+
+| Fitur | Berkas utama | Prioritas | Status | Catatan |
+|---|---|---|---|---|
+| Bootstrap server + keep-alive | server.js, src/app.js, src/bot.js | P1 | verified | server.test.js + server-main.test.js (50). Belum: Telegram asli, deploy di proxy (B5) |
+| Middleware (session, maintenance, ban, badge, admin, private-chat, membership) | src/middleware/*.js | P1 | verified | bot-router.test.js, confess.test.js (ban), middleware.test.js (30). Cache keanggotaan: A10 |
+| /start, menu utama, cek membership | src/commands/start.js | P1 | verified | start.test.js (36+) |
+| /rules, /privacy, bantuan | src/commands/start.js | P3 | verified | start.test.js (help_* dan /rules, /privacy) |
+| Registrasi | src/commands/register.js | P1 | verified | register.test.js (23). Reward referral TIDAK saat daftar |
+| Kirim menfess | src/commands/confess.js, src/handlers/confession.handler.js | P1 | verified | confess.test.js (+repo). Render Markdown asli: B1 |
+| Router teks global | src/bot.js, src/utils/flow-state.js | P1 | verified | text-router.test.js (20) + bot-router.test.js. Prioritas: chat anonim > edit origin > registrasi > menfess > daget; satu alur aktif, kedaluwarsa 10 menit |
+| Komentar menfess | src/handlers/comment/comment.js | P1 | verified (sebagian) | comment.test.js (13). Format URL di Telegram asli belum dicoba; `saveCommentData` hanya stub |
+| Show Me | src/handlers/showme/showme.js | P2 | verified | showme.test.js (51). Produksi: migrasi 003 |
+| Hit Me / Super Hit / persetujuan / chat anonim / debug | src/commands/hitme.js, src/handlers/chat/* | P1 | verified | hitme.test.js (51). Produksi: `anonymous_chats`, `hitme_requests` |
+| Reveal identitas | src/handlers/chat/reveal-manager.js | P2 | verified | reveal.test.js (20). Produksi: migrasi 004 |
+| Lapor konten | src/handlers/report/report.js | P2 | verified | report.test.js (23) + admin-reports.test.js |
+| Profil + edit + privasi | src/commands/profile.js, src/handlers/profile.handler.js | P2 | verified | profile.test.js (46) |
+| Saldo, top up (menu + webhook TOPUP) | src/commands/economy.js, src/routes/payment.js | P1 | verified (tanpa Trakteer asli) | topup.test.js (36). B3 |
+| Webhook pembayaran Trakteer (rank, donasi, top up) | src/routes/payment.js | P1 | verified (tanpa Trakteer asli) | payment.test.js, topup.test.js, donasi.test.js. Secret fail-closed, idempoten. `price` = total pembayaran |
+| Rank (/rank, beli koin) | src/commands/rank.js | P2 | verified | rank.test.js (38). Hanya peningkatan; memicu referral |
+| Referral rewards | src/services/referral.service.js | P2 | verified (sebagian) | Cair saat pembelian rank pertama (Rupiah atau koin). Belum: reward multi-level/co-founder lewat trigger |
+| Tonton iklan + webhook iklan selesai | src/commands/watchAd.js, src/routes/adWebhook.js | P2 | verified (tanpa situs asli) | watch-ad.test.js (41). B4 |
+| Leaderboard + reset mingguan | src/commands/leaderboard.js, src/jobs/weekly-reset.js | P2 | verified | leaderboard.test.js (35), server.test.js (penjadwalan). Zona waktu: C1; "Top Donatur" disembunyikan |
+| Pembersihan sesi chat/request | src/commands/hitme.js (setupCleanup) | P2 | verified (sebagian) | Interval 5 menit tercakup hitme.test.js |
+| Daget | src/handlers/daget.js | P2 | verified | daget.test.js (65). Hanya admin yang membuat. Schema produksi: A1 |
+| Donasi | src/handlers/donasi/donasi.js | P3 | verified | donasi.test.js (35). Data lama perlu dikoreksi (D3) |
+| Cari tag | src/commands/search.js | P3 | verified | search-tag.test.js (28). Mati secara default (`feature_tagging_enabled`) |
+| Panel admin bot (laporan, broadcast, statistik, user, ban, rank CRUD, rate limit, feature flag, referral, iklan) | src/commands/admin.js, src/handlers/admin/* | P2 | verified | admin-panel/reports/broadcast/stats/rank-crud/user-detail.test.js. Perlu uji nyata: B8; A4 |
+| Panel admin web | src/routes/admin.js, views/* | P3 | partial | Login/sesi/CSRF/pembatas (server.test.js), statistik + chat + reports + navigasi dites. Users/confessions/donations/settings baru dirender; `POST /admin/settings`: A5 |
+| `src/commands/database.js` (fasad `Database.*`) | src/commands/database.js | P3 | verified (tidak langsung) | Dipakai luas dan tercakup test fitur; banyak alias tak terpakai: A6 |
+| `src/utils/keyboard.js`, `test.js` | - | P3 | dead | A6 / C4 |
+
+## 3. Riwayat verifikasi
+Bagian di bawah ini adalah catatan kerja per fitur (urut kronologis). Bagian "Temuan lintas fitur" lama yang sudah usang (lint 112 masalah, "tests/features kosong") dihapus; kondisi saat ini ada di ringkasan di atas.
 
 ## Perbandingan schema vs kode
 Sumber schema: `tests/schema.sql` (satu-satunya yang dimuat `applySchema()`; `migrations/*.sql` TIDAK dimuat). Tebakan untuk yang hilang ada di `tests/schema.missing.sql` (belum dimuat, belum diverifikasi; DB produksi mungkin sudah punya sebagian).
