@@ -234,6 +234,25 @@ export async function setUserCoFounderStatus(userId, status) {
   );
 }
 
+/**
+ * Ambil 1 saldo menfess gratis secara atomik (UPDATE bersyarat saldo > 0): dua pengiriman bersamaan tidak bisa
+ * memakai saldo yang sama. @returns {Promise<number|null>} sisa saldo, atau null bila saldo kosong.
+ */
+export async function claimFreeMenfess(telegramId) {
+  const [res] = await db.query(
+    'UPDATE `users` SET `free_menfess_balance` = `free_menfess_balance` - 1 WHERE `telegram_id` = ? AND `free_menfess_balance` > 0',
+    [telegramId]
+  );
+  if (res.affectedRows !== 1) return null;
+  const [[row]] = await db.query('SELECT `free_menfess_balance` AS balance FROM `users` WHERE `telegram_id` = ?', [telegramId]);
+  return Number(row.balance);
+}
+
+/** Kembalikan saldo gratis yang sudah diambil (pengiriman gagal). */
+export async function refundFreeMenfess(telegramId) {
+  await db.query('UPDATE `users` SET `free_menfess_balance` = `free_menfess_balance` + 1 WHERE `telegram_id` = ?', [telegramId]);
+}
+
 export async function decrementFreeMenfessBalance(telegramId, amount = 1) {
   await db.query(
     'UPDATE `users` SET `free_menfess_balance` = GREATEST(0, `free_menfess_balance` - ?) WHERE `telegram_id` = ?',

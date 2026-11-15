@@ -60,7 +60,8 @@ async function legacyReadmeSchema() {
     CONSTRAINT daget_winners_ibfk_1 FOREIGN KEY (daget_id) REFERENCES dagetan (id) ON DELETE CASCADE) ENGINE=InnoDB`);
 }
 
-describe('sinkronisasi skema produksi', () => {
+// DDL ke ~30 tabel InnoDB bisa memakan 4-7 dtk (disk/OneDrive); batas bawaan 5 dtk membuat tes ini kadang gagal (flake).
+describe('sinkronisasi skema produksi', { timeout: 60_000 }, () => {
   beforeAll(async () => {
     assertSafeTestDb(); // menolak host non-lokal
     admin = await mysql.createConnection(base());

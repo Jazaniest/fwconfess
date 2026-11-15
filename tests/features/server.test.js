@@ -368,6 +368,35 @@ describe('bootstrap: penutupan bertahap', () => {
     expect(exit).toHaveBeenCalledWith(0);
   });
 
+  it('update yang sedang berjalan ditunggu SEBELUM server dan DB ditutup (antrean update per user)', async () => {
+    const order = [];
+    const server = { close: vi.fn((cb) => { order.push('server'); cb(); }), closeAllConnections: vi.fn() };
+    const shutdown = createGracefulShutdown({
+      getBot: () => ({
+        stop: () => order.push('bot'),
+        drainUpdates: async (ms) => { order.push(`drain:${ms}`); return true; },
+      }),
+      getServer: () => server,
+      closeDb: async () => { order.push('db'); },
+      exit: vi.fn(),
+    });
+    await shutdown('SIGTERM');
+    expect(order).toEqual(['bot', 'drain:5000', 'server', 'db']);
+  });
+
+  it('update tidak selesai dalam batas waktu: tetap lanjut menutup (peringatan, bukan gagal)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const exit = vi.fn();
+    const shutdown = createGracefulShutdown({
+      getBot: () => ({ stop: () => {}, drainUpdates: async () => false }),
+      getServer: () => fakeServer(),
+      closeDb: async () => {},
+      exit,
+    });
+    await shutdown('SIGTERM');
+    expect(exit).toHaveBeenCalledWith(0);
+  });
+
   it('bot tidak sedang berjalan (mode webhook, stop melempar "not running"): bukan kegagalan', async () => {
     const exit = vi.fn();
     const shutdown = createGracefulShutdown({

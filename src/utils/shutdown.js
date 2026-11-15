@@ -46,6 +46,15 @@ export function createGracefulShutdown({ getServer, getBot, closeDb, exit = (c) 
       });
     }
 
+    // Setelah polling berhenti, beri waktu update yang sedang berjalan (menfess setengah terkirim, dst.) untuk selesai
+    // SEBELUM server dan pool DB ditutup.
+    if (bot?.drainUpdates) {
+      await step('menunggu update yang sedang berjalan', async () => {
+        const drained = await bot.drainUpdates(5000);
+        if (!drained) console.warn('⚠️ Masih ada update yang berjalan setelah 5 detik; ditutup paksa.');
+      });
+    }
+
     const server = getServer();
     if (server) {
       await step('menutup server HTTP', () => new Promise((resolve, reject) => {

@@ -21,6 +21,8 @@ import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
 import watchAdCommand from './commands/watchAd.js';
 import { flowGuard, isEditingOrigin } from './utils/flow-state.js';
+import { serializeUpdatesPerUser } from './utils/update-queue.js';
+import { enableTrace } from './utils/trace.js';
 import { createTelegrafSessionStore, cleanupExpiredSessions } from './services/session-store.js';
 
 
@@ -117,7 +119,11 @@ export async function startBot({ bot: injected } = {}) {
     bot.catch((err, ctx) => {
       console.error(`❌ Bot error for update ${ctx.update?.update_id}:`, err.message);
     });
+    // Polling Telegraf menunggu satu batch selesai sebelum mengambil update berikutnya: handler lambat menahan
+    // SEMUA user. Antrean per user: berurutan untuk user yang sama, bersamaan antar user (utils/update-queue.js).
+    serializeUpdatesPerUser(bot);
   }
+  if (process.env.BOT_TRACE === '1') enableTrace(bot); // diagnosis lag: waktu per update & per panggilan Telegram
   setupBot(bot);
 
   // Daftar perintah & tombol menu hanya kosmetik: Telegram sedang gagal tidak boleh menggagalkan startup bot.

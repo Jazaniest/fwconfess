@@ -48,11 +48,20 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
   }
 
   /**
-   * [DIUBAH] Fungsi terpusat untuk mengirim menfess dengan alur yang aman.
+   * Kirim menfess. Alur dibuat PENDEK karena tiap panggilan Telegram ≈ 1 RTT (±220 ms dari server ini):
+   *   simpan pending (DB) -> grup diskusi -> channel -> [tombol Show Me/Report ‖ balasan sukses ke user]
+   * Yang tidak perlu ditunggu user (leaderboard, achievement) dijalankan sesudah balasan sukses.
+   *
+   * Sebelum channel menerima pesan, kegagalan melempar error (pemanggil melepas slot/saldo). Sesudah pesan
+   * terbit, TIDAK ada lagi yang boleh melempar: menfess sudah publik, jadi jatah harian harus tetap terpakai.
+   *
+   * @param {() => Promise<void>} onPublished dipanggil begitu menfess terbit (balasan sukses ke user)
    * @private
    */
-  async function _sendConfession(ctx, user, confessionText) {
+  async function _sendConfession(ctx, user, confessionText, onPublished = async () => {}) {
     let confessionId;
+    let result;
+    let inlineKeyboard;
     try {
         const tags = (confessionText.match(/#\w+/g) || []).slice(0, 3);
         const finalMessageBody = confessionText.replace(/#\w+/g, '').trim();
@@ -63,18 +72,30 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
         const finalMessage = `${formatConfessionMessage(finalMessageBody, user)}\n\n${tags.join(' ')}`;
 
         const commentUrl = await commentSystem.sendToDiscussionGroup(ctx, finalMessage);
-        const inlineKeyboard = commentSystem.createInlineKeyboard(commentUrl, user.telegram_id, confessionId);
+        inlineKeyboard = commentSystem.createInlineKeyboard(commentUrl, user.telegram_id, confessionId);
 
         // 2. Kirim ke channel
-        const result = await ctx.telegram.sendMessage(targetChannelId, finalMessage, {
+        result = await ctx.telegram.sendMessage(targetChannelId, finalMessage, {
             parse_mode: 'Markdown',
             reply_markup: { inline_keyboard: inlineKeyboard }
         });
+    } catch (error) {
+        // Belum terbit: tandai gagal dan lempar agar pemanggil melepas slot/saldo.
+        if (confessionId) {
+            await ConfessionRepo.failConfession(confessionId).catch(() => {});
+        }
+        throw error;
+    }
 
-        // 3. Finalisasi dengan message_id
+    // ── Menfess SUDAH TERBIT. Mulai dari sini tidak ada yang boleh melempar. ──
+    try {
         await ConfessionRepo.finalizeConfession(confessionId, result.message_id);
+    } catch (err) {
+        console.error('⚠️ Gagal memfinalisasi menfess (sudah terbit di channel):', err.message);
+    }
 
-        // Update tombol showme dan report dengan ID yang benar
+    // Tombol Show Me & Report (butuh message_id channel) dan balasan sukses ke user dikirim BERSAMAAN.
+    const addButtons = async () => {
         try {
             const buttons = [
                 [
@@ -83,9 +104,9 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
                     reportSystem.createReportButton(result.message_id)
                 ]
             ];
-             if (configService.isFeatureEnabled('superhit')) {
-                 buttons.push([{ text: '🌟 Super Hit (1 Koin)', callback_data: `superhit_${user.telegram_id}` }]);
-             }
+            if (configService.isFeatureEnabled('superhit')) {
+                buttons.push([{ text: '🌟 Super Hit (1 Koin)', callback_data: `superhit_${user.telegram_id}` }]);
+            }
             inlineKeyboard.push(...buttons);
 
             await ctx.telegram.editMessageReplyMarkup(
@@ -97,24 +118,25 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
         } catch (editErr) {
             console.error('⚠️ Gagal menambahkan/mengupdate tombol:', editErr.message);
         }
+    };
+    await Promise.all([
+        addButtons(),
+        Promise.resolve().then(onPublished).catch((err) => console.error('⚠️ Gagal mengirim balasan sukses:', err.message)),
+    ]);
 
-        // Catat aksi dan achievement
+    // Pencatatan sampingan (tidak menahan user, tidak membatalkan menfess yang sudah terbit)
+    try {
         await LeaderboardRepo.recordAction(user.telegram_id, 'weekly_confessions');
-        const totalConfessions = await UserRepo.getTotalUserConfessions(user.telegram_id); // Use new efficient query
+        const totalConfessions = await UserRepo.getTotalUserConfessions(user.telegram_id);
         if (totalConfessions === 1) {
             const ach = await AchievementRepo.unlockAchievement(user.telegram_id, 'FIRST_CONFESSION');
-            if(ach) await ctx.reply(`🎉 Selamat! Kamu mendapatkan achievement *${ach.title}*! Lihat di /profile.`);
+            if (ach) await ctx.reply(`🎉 Selamat! Kamu mendapatkan achievement *${ach.title}*! Lihat di /profile.`);
         } else if (totalConfessions === 10) {
             const ach = await AchievementRepo.unlockAchievement(user.telegram_id, 'TEN_CONFESSIONS');
-            if(ach) await ctx.reply(`🎉 Hebat! Kamu mendapatkan achievement *${ach.title}*! Lihat di /profile.`);
+            if (ach) await ctx.reply(`🎉 Hebat! Kamu mendapatkan achievement *${ach.title}*! Lihat di /profile.`);
         }
-
-    } catch (error) {
-        // Jika terjadi error, tandai menfess sebagai 'failed'
-        if (confessionId) {
-            await ConfessionRepo.failConfession(confessionId);
-        }
-        throw error; // Lemparkan lagi agar bisa ditangani di handleConfessText
+    } catch (err) {
+        console.error('⚠️ Gagal mencatat leaderboard/achievement menfess:', err.message);
     }
   }
 
@@ -132,11 +154,11 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
     if (text.startsWith('/')) return;
 
     // Hapus sesi setelah diproses
-    const user = ctx.session.confessionUser;
+    const sessionUser = ctx.session.confessionUser;
     delete ctx.session.isWritingConfession;
     delete ctx.session.confessionUser;
 
-    if (!user) {
+    if (!sessionUser) {
         return ctx.reply('❌ Terjadi kesalahan, data user tidak ditemukan. Silakan mulai lagi dari /start.');
     }
 
@@ -149,53 +171,63 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
     if (hashtags.length > 3) {
       return ctx.reply('❌ Gagal mengirim: maksimal 3 hashtag.');
     }
-    const maxBody = getMaxBodyLength(user, hashtags);
+    const maxBody = getMaxBodyLength(sessionUser, hashtags);
     if (body.length > maxBody) {
       return ctx.reply(`❌ Confession terlalu panjang! Maksimal ${maxBody} karakter.`);
     }
 
+    // Notifikasi "mengirim" berjalan BERSAMAAN dengan kerja lain (tidak menambah 1 RTT ke jalur utama).
+    const pendingNotice = ctx.reply('⏳ Mengirim menfess kamu...').catch(() => null);
+    let claimedFree = false;
+    let slotId = null;
+
     try {
-      await ctx.reply('⏳ Mengirim menfess kamu...');
+      // Data TERBARU (bukan snapshot sesi saat tombol ditekan): saldo gratis / rank bisa berubah sejak itu.
+      const user = (await UserRepo.getUserById(userId)) || sessionUser;
 
-      // Alur untuk menfess gratis
-      if (user.free_menfess_balance > 0) {
+      // Ambil jatah SEBELUM mengirim, secara atomik: pengiriman yang bersamaan / yang masih berjalan
+      // (Telegram lambat) tidak bisa menembus batas harian.
+      const freeLeft = await UserRepo.claimFreeMenfess(userId);
+      let rlCfg = null;
+      if (freeLeft !== null) {
+        claimedFree = true;
         console.log(`✨ [FREE_MENFESS] User ${userId} menggunakan 1 saldo menfess gratis.`);
-        await _sendConfession(ctx, user, text);
-        // Saldo dipotong hanya setelah pengiriman sukses (jika gagal, _sendConfession melempar error).
-        await UserRepo.decrementFreeMenfessBalance(userId);
-        const newBalance = await UserRepo.getUserById(userId).then(u => u.free_menfess_balance);
-        await ctx.reply(`✅ Menfess gratis berhasil terkirim! Sisa saldo: *${newBalance}*`, { parse_mode: 'Markdown' });
-        return;
+      } else {
+        rlCfg = await getRateLimitConfig(user);
+        const slot = await ConfessionRepo.reserveActionSlot(userId, 'confess', rlCfg.maxCount, rlCfg.windowMs);
+        if (!slot.ok) {
+          const nextTime = await ConfessionRepo.getOldestActionTime(userId, 'confess', rlCfg.windowMs);
+          const msg = renderMsg(rlCfg.msgHit, {
+            count: slot.count,
+            hours: rlCfg.windowHours,
+            next_time: new Date(nextTime.getTime() + rlCfg.windowMs).toLocaleString('id-ID'),
+          });
+          await pendingNotice;
+          return ctx.reply(msg, { parse_mode: 'Markdown' });
+        }
+        slotId = slot.id;
       }
 
-      // Alur reguler dengan rate limit
-      const rlCfg = await getRateLimitConfig(user);
-      const recentCount = await ConfessionRepo.countRecentConfessions(userId, rlCfg.windowMs);
-
-      if (recentCount >= rlCfg.maxCount) {
-        const nextTime = await ConfessionRepo.getOldestActionTime(userId, 'confess', rlCfg.windowMs);
-        const msg = renderMsg(rlCfg.msgHit, {
-          count: recentCount,
-          hours: rlCfg.windowHours,
-          next_time: new Date(nextTime.getTime() + rlCfg.windowMs).toLocaleString('id-ID'),
-        });
-        return ctx.reply(msg, { parse_mode: 'Markdown' });
-      }
-
-      await _sendConfession(ctx, user, text);
-      await ConfessionRepo.recordActionSent(userId, 'confess');
-
-      const successMessage = renderMsg(rlCfg.msgSuccess, { hours: rlCfg.windowHours });
-      await ctx.reply(successMessage, { parse_mode: 'Markdown' });
+      await _sendConfession(ctx, user, text, async () => {
+        await pendingNotice; // jaga urutan: "mengirim" selalu tiba sebelum "berhasil"
+        if (claimedFree) {
+          await ctx.reply(`✅ Menfess gratis berhasil terkirim! Sisa saldo: *${freeLeft}*`, { parse_mode: 'Markdown' });
+        } else {
+          await ctx.reply(renderMsg(rlCfg.msgSuccess, { hours: rlCfg.windowHours }), { parse_mode: 'Markdown' });
+        }
+      });
 
     } catch (err) {
+      // Belum terbit: kembalikan jatah yang sudah diambil.
+      if (slotId) await ConfessionRepo.releaseActionSlot(slotId).catch(() => {});
+      if (claimedFree) await UserRepo.refundFreeMenfess(userId).catch(() => {});
       console.error('❌ ===== ERROR PROCESSING CONFESSION =====');
       console.error('👤 User:', userId);
       console.error('💥 Error:', err);
+      await pendingNotice;
       await ctx.reply('❌ Terjadi kesalahan saat memproses menfess kamu. Silakan coba lagi atau hubungi admin.');
     }
   }
-
 
   return {
     handleConfessText,

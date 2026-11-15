@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **42 file / 1237 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh. Suite: **45 file / 1276 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -684,7 +684,7 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **Keputusan: rank nonaktif**. Menonaktifkan rank hanya menyembunyikannya dari menu /rank dan pilihan rank daget; user yang sudah memilikinya TIDAK dipindahkan dan tetap memakai limit rank itu (pencarian limit tidak menyaring `is_active`). Menghapus sudah ditolak selama masih ada pemegangnya. Dipaku oleh 2 test.
 - **Test**: `tests/features/rank-emoji.test.js` (37 test: formatter, validasi, repo, cache, load saat start termasuk DB gagal, alur panel, bukan admin, hapus rank, keputusan rank nonaktif). `admin-rank-crud.test.js` disesuaikan (tombol baru).
 - **Diterapkan pada DB asli (2026-11-14)**: backup `backup_sebelum_emoji_20261114_1841.sql` (32 tabel, di-gitignore) -> `npm run db:sync` (1 tindakan: `ADD COLUMN emoji VARCHAR(16) NULL`) -> `npm run db:check` kosong. Baris sama sebelum/sesudah (32 tabel, 88 baris). Restart bot agar emoji dimuat.
-- **Catatan**: satu kali `schema-sync.test.js > setelah terapkan, kode bisa menulis hal yang sebelumnya gagal` gagal pada satu run mode sync, lalu lulus 3x berturut-turut (sendiri dan di suite penuh). Penyebab belum diketahui; bila muncul lagi, selidiki (DB sementara `menfess_bot_sync_test`).
+- **Catatan**: satu kali `schema-sync.test.js > setelah terapkan, kode bisa menulis hal yang sebelumnya gagal` gagal pada satu run mode sync, lalu lulus 3x berturut-turut (sendiri dan di suite penuh). **Penyebab ditemukan (2026-11-15)**: tes memakan 4-7 dtk (DDL ~30 tabel InnoDB) dan melewati batas waktu bawaan 5 dtk; batas file itu dinaikkan ke 60 dtk.
 
 ## Donasi: agregasi donatur (A9)
 
@@ -724,3 +724,27 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 - **Efek samping yang perlu diketahui**: "Top pengirim menfess / Hit Me / Show Me" di panel admin sebelumnya menghitung SEMUA baris (sejak awal); kini berarti **30 hari terakhir** (baris lama dipangkas). Counter all-time tetap ada di `users.confession_count`. Bila ingin top all-time, simpan agregat terpisah (belum dibuat).
 - **Test**: `tests/features/rate-limit-cleanup.test.js` (batas masa simpan, jendela besar tidak terpotong, statistik 24 jam/top/jendela 8 jam utuh, DB gagal tidak melempar); `server.test.js` memeriksa jadwal ketiga.
 - Tanpa perubahan skema; cukup restart bot. Pemangkasan pertama terjadi saat start.
+
+## Menfess lambat + batas harian tembus (laporan uji manual 2026-11-15)
+
+**Gejala**: menfess terasa lambat; kirim 2x, menunggu lama, lalu mengetik /start, menfess tetap terkirim padahal batas tercapai.
+
+**Bukti (diukur, bukan dugaan)**
+- Jaringan dari mesin ini ke `api.telegram.org`: 1 RTT ≈ 210-250 ms (koneksi keep-alive), koneksi baru 600-800 ms, sesekali lonjakan 1-2,6 dtk (sekali 21 dtk). Keep-alive Telegraf bekerja (tetap 218 ms setelah idle 25 dtk). IPv6 tidak tersedia tetapi tidak bermasalah.
+- Sisi bot sehat: satu menfess = 11 query DB ≈ 100 ms total, handler ≈ 66 ms tanpa Telegram. Yang mahal adalah **5 panggilan Telegram BERURUTAN** (⏳, grup diskusi, channel, edit tombol, balasan sukses) ≈ 1,1 dtk pada kondisi normal, jauh lebih saat jaringan melonjak.
+- **Polling Telegraf menunggu SELURUH batch update selesai** (`await Promise.all(updates.map(handleUpdate))` di `telegraf/lib/core/network/polling.js`) sebelum `getUpdates` berikutnya. Satu menfess lambat menahan update semua user, dan update user yang sama dalam satu batch berjalan bersamaan.
+
+**Akar masalah batas tembus** (direproduksi: batas 1, Telegram 220 ms -> 2 menfess terbit, 2 baris rate-limit): batas dicek di AWAL, tetapi baris rate-limit baru ditulis di AKHIR (sesudah ±5 panggilan Telegram). Selama itu pengecekan berikutnya (tombol "Kirim Menfess" lagi, atau teks kedua) masih melihat hitungan 0. Saldo menfess gratis punya pola sama (dibaca dari snapshot sesi, dipotong di akhir). /start tidak bisa membatalkan menfess yang sudah mulai diproses.
+
+**Perbaikan**
+1. **Jatah diambil atomik SEBELUM mengirim** (`confession.repo.js` `reserveActionSlot`/`releaseActionSlot`; `user.repo.js` `claimFreeMenfess`/`refundFreeMenfess`): transaksi + kunci baris user; gagal kirim = jatah dikembalikan; sesudah terbit, tidak ada lagi yang boleh melempar (menfess yang sudah publik tidak lagi ditandai `failed` dan jatah tetap terpakai). Saldo gratis dan rank dibaca TERBARU saat teks dikirim (bukan snapshot sesi).
+2. **Rantai Telegram dipendekkan** (`confession.handler.js`): ⏳ berjalan bersamaan dengan kerja lain; tombol Show Me/Report dan balasan sukses dikirim bersamaan; leaderboard/achievement sesudah balasan. Kritis 5 -> 3 panggilan berurutan (tes: selesai < 5x latensi).
+3. **Antrean update per user** (`src/utils/update-queue.js`, dipasang di `startBot` untuk bot asli): berurutan untuk user yang sama (sesi tidak saling menimpa), bersamaan antar user, dan polling tidak lagi tertahan handler lambat. Batas 30 update menunggu per user (kelebihan dibuang + dicatat). Webhook: respons HTTP segera. Shutdown menunggu update berjalan (maks 5 dtk) sebelum menutup server/DB.
+4. **Alat ukur** `BOT_TRACE=1` (`src/utils/trace.js`): satu baris log per update berisi total ms, jumlah + rincian tiap panggilan Telegram, dan "lainnya" (DB + logika bot). Dipakai untuk melihat lag nyata di mesinmu.
+
+**Perilaku baru yang perlu diketahui**: dua teks menfess yang dikirim bersamaan -> yang kedua diabaikan diam-diam (alur sudah ditutup oleh yang pertama); menekan "Kirim Menfess" lagi saat yang pertama masih terkirim -> bila batas sudah terpakai, user mendapat pesan batas.
+
+**Yang TIDAK bisa diperbaiki dari kode**: 1 RTT ≈ 220 ms ke Telegram adalah jarak jaringan. Menjalankan bot di server dekat Telegram (VPS Eropa/Amsterdam, perkiraan dari RTT; verifikasi dengan `curl -w "%{time_connect}" https://api.telegram.org/` dari server itu) akan memangkas tiap panggilan menjadi puluhan ms.
+
+**Test**: `confess-concurrency.test.js` (13: skenario laporan persis, bersamaan, atomik, rilis saat gagal, saldo gratis, latensi), `update-queue.test.js` (17), `trace.test.js` (7), `server.test.js` (+2 shutdown). Tanpa perubahan skema; restart bot.
+- Catatan tes: `.env.example` memuat `BOT_TRACE` (dipaksa oleh `env.test.js`).

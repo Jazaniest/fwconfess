@@ -103,6 +103,44 @@ export async function getOldestActionTime(telegramId, actionType, windowMs = 8 *
   return row ? new Date(row.sent_at) : new Date();
 }
 
+/**
+ * Ambil satu slot batas harian SECARA ATOMIK (sebelum mengirim): hitung + INSERT dalam satu transaksi
+ * yang mengunci baris user, sehingga pengiriman yang bersamaan / yang masih berjalan tidak bisa sama-sama lolos.
+ * Panggil `releaseActionSlot(id)` bila pengiriman gagal.
+ * @returns {Promise<{ok: true, id: number}|{ok: false, count: number}>}
+ */
+export async function reserveActionSlot(telegramId, actionType, maxCount, windowMs = 8 * 60 * 60 * 1000) {
+  const windowSec = Math.floor(windowMs / 1000);
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query('SELECT `telegram_id` FROM `users` WHERE `telegram_id` = ? FOR UPDATE', [telegramId]);
+    const [[{ total }]] = await conn.query(
+      `SELECT COUNT(*) AS total FROM \`action_rate_limits\`
+        WHERE \`telegram_id\` = ? AND \`action_type\` = ?
+          AND \`sent_at\` > DATE_SUB(NOW(), INTERVAL ? SECOND)`,
+      [telegramId, actionType, windowSec]
+    );
+    if (Number(total) >= maxCount) {
+      await conn.rollback();
+      return { ok: false, count: Number(total) };
+    }
+    const [res] = await conn.query('INSERT INTO `action_rate_limits` (`telegram_id`, `action_type`) VALUES (?, ?)', [telegramId, actionType]);
+    await conn.commit();
+    return { ok: true, id: res.insertId };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/** Lepas slot yang diambil `reserveActionSlot` (pengiriman gagal). */
+export async function releaseActionSlot(id) {
+  await db.query('DELETE FROM `action_rate_limits` WHERE `id` = ?', [id]);
+}
+
 export async function recordActionSent(telegramId, actionType) {
   await db.query(
     'INSERT INTO `action_rate_limits` (`telegram_id`, `action_type`) VALUES (?, ?)',
