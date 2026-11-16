@@ -46,6 +46,33 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 ### D. Urutan di produksi (belum dijalankan)
 1. Backup DB. 2. `npm run db:check` (hanya menampilkan selisih), baca hasilnya, lalu `npm run db:sync`. Ini sudah mencakup isi `migrations/003` (`showme_requests`) dan `004` (kolom reveal) serta semua tabel/kolom lain yang kurang; `migrations/001-004` tidak perlu dijalankan terpisah. 3. Koreksi donasi lama: `SELECT id, quantity, price, total_amount FROM donations WHERE quantity > 1;` lalu `UPDATE donations SET total_amount = price WHERE quantity > 1;` (karena `price` Trakteer = total). 4. Cek tipe `confessions.status` (bila ENUM, penandaan `deleted` oleh laporan gagal diam-diam). 5. Isi env: salin `.env.example`, isi, lalu `npm run env:check` (harus tanpa masalah WAJIB). 6. Deploy, lalu jalankan daftar B.
 
+### E. Temuan audit 2026-11-16 (E1 dan E2 SUDAH diperbaiki; E3-E10 belum disentuh)
+Suite saat audit: 45 file / 1276 test lulus (609 dtk di mesin ini), lint 0 error / 15 peringatan `no-unused-vars`.
+
+**Perbaikan 2026-11-16 (branch `fix/showme-and-button-lag`; belum dicek di Telegram asli):**
+- **E1 Show Me**: `src/handlers/showme/showme.js` sekarang `await chatManager.isUserInChat(...)`, dan pengecekan itu dipindah SEBELUM jawaban callback kosong, sehingga alert "sedang dalam sesi chat" menjadi satu-satunya jawaban (`{ show_alert: true }`; sebelumnya argumen `true` diabaikan Telegraf dan jawaban kedua tidak pernah tampil). Stub `chatManager` di `tests/features/showme.test.js` dibuat async seperti aslinya: dengan stub itu 67 dari 68 test gagal sebelum perbaikan, 68 lulus sesudahnya. Terukur lewat `setupBot()`: klik Show Me kini menyimpan 1 baris `showme_requests`.
+- **E2 lag tombol**: middleware baru `src/middleware/fast-callback-answer.js`, dipasang paling awal di `setupBot()`. Jawaban callback tanpa opsi (`ctx.answerCbQuery()` dan toast teks polos) tidak lagi ditunggu handler: permintaannya tetap dikirim dan berjalan bersamaan dengan kerja handler; update baru dianggap selesai setelah jawaban itu tuntas (antrean per user dan `BOT_TRACE` tetap akurat). Jawaban ber-opsi (`{ show_alert: true }`) tetap ditunggu. Perubahan perilaku yang disengaja: jawaban tanpa opsi yang gagal (mis. klik lama saat bot mati, "query is too old") hanya dicatat `console.warn`, handler tetap memproses kliknya (dulu melempar ke `catch` handler). Test: `tests/features/fast-callback-answer.test.js` (9 test).
+- Hasil ukur ulang (Telegram tiruan 220 ms, sebelum -> sesudah): Profile 486 -> 272 ms, Bantuan 473 -> 242, Lihat Menfess 464 -> 248, Kirim Menfess 485 -> 268, Menu Utama 687 -> 462, Hit Me 987 -> 751, Terima Hit Me 942 -> 719. Tidak berubah (bukan klik tombol / belum disentuh): teks menfess ±750 ms, `/endchat` ±470 ms, pesan grup ±240 ms (E3).
+- Suite penuh setelah perbaikan: 46 file / 1285 test lulus (342 dtk); lint file yang diubah bersih.
+- Sisa lag tombol yang belum dikerjakan: Menu Utama masih `deleteMessage` lalu `sendMessage` berurutan; Hit Me dan Terima Hit Me masih 3 kiriman berurutan.
+
+**Lag (diukur dengan `setupBot()` asli + Telegram tiruan 220 ms; tanpa latensi bot hanya butuh 8-67 ms per update, DB lokal ±1 ms/query).** Lag = jumlah panggilan Telegram BERURUTAN: tombol biasa 2 (±470 ms), Menu Utama 3 (±690 ms), menfess 3 (±740 ms), Hit Me 4 (±990 ms), Terima Hit Me 4 (±940 ms).
+
+| # | Temuan | Bukti / lokasi | Saran |
+|---|---|---|---|
+| E1 | **SELESAI 2026-11-16.** Show Me mati di bot asli: `isUserInChat` (async) dipanggil tanpa `await`, selalu dianggap "sedang chat" | `src/handlers/showme/showme.js`; terukur sebelum perbaikan: klik -> 2x `answerCallbackQuery`, 0 baris `showme_requests`. Test dulu lolos karena stub `chatManager` sinkron | Lihat "Perbaikan 2026-11-16" di atas |
+| E2 | **SELESAI 2026-11-16.** `await ctx.answerCbQuery()` sebelum kerja di 65 tempat: tiap klik tombol membayar 1 RTT ekstra | hasil ukur di atas | Lihat "Perbaikan 2026-11-16" di atas |
+| E3 | `badgeEnforcer`: tiap pesan teks di grup = 1 `getChatMember` + 4 query, tanpa cache | `src/middleware/badge-enforcer.js`; terukur 2 pesan berturut = 2 panggilan | Cache per user ±10 menit (risiko 429 di grup ramai memperlambat seluruh bot) |
+| E4 | Tiap update privat = 5 query sebelum handler (sesi 1, ban 3 termasuk 2 UPDATE, cek chat 1) | `ban.repo.js getActiveBan`, `session-store.js get` | Cache "tidak di-ban" 30 dtk; baca sesi dari cache `known` |
+| E5 | Teks privat tanpa alur aktif tidak dibalas sama sekali (bot tampak macet) | terukur: 0 panggilan Telegram | Balas petunjuk singkat (/start) |
+| E6 | Menfess memakai `escMd` (gaya MarkdownV2) pada `parse_mode: 'Markdown'`: `\.` `\!` `\(` tampil apa adanya; origin berisi `*` menggagalkan kirim. Daget sama | `src/utils/formatters.js:18-43,141`; menurut aturan parser Telegram, belum dicek di Telegram asli (B1) | Ganti ke `escLegacyMd` (isi, username, gender, origin, daget) |
+| E7 | Webhook rank Rupiah tidak memeriksa `is_active`, harga > 0, atau user terdaftar: rank tanpa harga bisa didapat dengan bayar minimum | `src/routes/payment.js:113-123` (jalur koin `rank.js:124` sudah memeriksa) | Samakan validasi dengan jalur koin |
+| E8 | Waktu ke user tanpa zona waktu (di server UTC meleset 7 jam) | `confession.handler.js:203`, `middleware/ban.js:40`, `showme.js:135` | Pakai `formatDate` (WIB) |
+| E9 | STATUS.md ±59 ribu token: melebihi batas baca sekali, bagian riwayat lama bertentangan dengan kondisi sekarang; bagian Test di CLAUDE.md basi (tidak menyebut `db:check`/`db:sync`/`env:check`) | - | STATUS ringkas (<=100 baris) + pindahkan riwayat ke `docs/` |
+| E10 | `.claude-flow/` ter-track git dan berubah terus; `lint.txt` basi; 5 `backup_*.sql` (data user) berada di folder OneDrive (ikut tersinkron ke cloud); `ADMIN_USERNAME` dobel di `.env` dan dipakai sekaligus sebagai handle publik + username login web | - | gitignore, pindahkan backup, pisahkan username login |
+
+Tidak bisa diperbaiki dari kode: RTT ±220 ms ke Telegram dari jaringan ini (terukur ulang: 212-242 ms keep-alive, 700-930 ms koneksi baru).
+
 ## 2. Tabel fitur
 
 | Fitur | Berkas utama | Prioritas | Status | Catatan |
