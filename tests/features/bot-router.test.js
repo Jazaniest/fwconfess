@@ -6,6 +6,7 @@ import { setupBot } from '../../src/bot.js';
 import { configService } from '../../src/services/config.service.js';
 import { isAdmin } from '../../src/middleware/admin-auth.js';
 import * as BanRepo from '../../src/repositories/ban.repo.js';
+import { badgeEnforcer } from '../../src/middleware/badge-enforcer.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
 import { command, textMessage, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
@@ -343,6 +344,55 @@ describe('rakitan bot: middleware + router teks', () => {
       await inGroup(bot);
       expect(bot.errors).toHaveLength(0);
       expect(console.error).toHaveBeenCalled();
+    });
+
+    describe('cache per user (hemat 1 panggilan Telegram per pesan grup)', () => {
+      it('pesan berikutnya dari user yang sama tidak memeriksa ulang', async () => {
+        const bot = buildBot({ responses: memberWithTitle('') });
+        await inGroup(bot);
+        await inGroup(bot);
+        await inGroup(bot);
+        expect(bot.callsTo('getChatMember')).toHaveLength(1);
+      });
+
+      it('user lain tetap diperiksa sendiri-sendiri', async () => {
+        const bot = buildBot({ responses: memberWithTitle('') });
+        await inGroup(bot, A);
+        await inGroup(bot, B);
+        await inGroup(bot, A);
+        expect(bot.callsTo('getChatMember').map((c) => c.payload.user_id)).toEqual([A, B]);
+      });
+
+      it('pemeriksaan yang gagal (bot bukan admin) juga tidak diulang tiap pesan', async () => {
+        const bot = buildBot({
+          responses: {
+            getChatMember: () => { throw Object.assign(new Error('Bad Request: not enough rights'), { code: 400 }); },
+          },
+        });
+        await inGroup(bot);
+        await inGroup(bot);
+        expect(bot.callsTo('getChatMember')).toHaveLength(1);
+      });
+
+      it('setelah masa cache lewat diperiksa lagi: badge baru/kedaluwarsa tetap diterapkan', async () => {
+        let t = 1_000_000;
+        const bot = createTestBot({ session: false, responses: memberWithTitle('') });
+        bot.use(badgeEnforcer({ ttlMs: 60_000, now: () => t }));
+        const msg = () => sendUpdate(bot, textMessage('halo grup', { userId: A, chatType: 'supergroup', chatId: GROUP }));
+
+        await msg();
+        expect(bot.callsTo('setChatAdministratorCustomTitle')).toHaveLength(0); // belum punya badge
+
+        await db.query("INSERT INTO user_badges (user_id, badge_title, badge_icon, expires_at) VALUES (?, 'Juara', '🏆', NOW() + INTERVAL 1 DAY)", [A]);
+        t += 59_000;
+        await msg();
+        expect(bot.callsTo('getChatMember')).toHaveLength(1); // masih dalam masa cache
+
+        t += 2_000;
+        await msg();
+        expect(bot.callsTo('getChatMember')).toHaveLength(2);
+        expect(bot.callsTo('setChatAdministratorCustomTitle').at(-1).payload.custom_title).toBe('🏆 Juara');
+      });
     });
   });
 
