@@ -106,6 +106,16 @@ export function createTestBot(opts = {}) {
   return bot;
 }
 
+/**
+ * Promise yang diselesaikan dari luar: meniru panggilan Telegram yang belum kembali.
+ * Dipakai untuk menguji bahwa dua panggilan berjalan BERSAMAAN (yang kedua sudah dikirim saat yang pertama masih tertahan).
+ */
+export function deferred() {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
 /** Kirim update ke bot lewat bot.handleUpdate(); mengembalikan bot.calls. */
 export async function sendUpdate(bot, update) {
   await bot.handleUpdate(update);

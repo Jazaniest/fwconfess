@@ -146,9 +146,12 @@ export default function startCommand(bot) {
 
   bot.action('back_to_main', async (ctx) => {
     await ctx.answerCbQuery();
-    // Hapus pesan sebelumnya untuk kebersihan
-    await ctx.deleteMessage().catch(() => {}); // pesan lama mungkin sudah terhapus / terlalu tua
-    await showMainMenu(ctx);
+    // Hapus pesan lama (kebersihan) BERSAMAAN dengan mengirim menu: keduanya tidak saling bergantung,
+    // jadi menu tidak perlu menunggu satu round-trip Telegram untuk penghapusan.
+    await Promise.all([
+      ctx.deleteMessage().catch(() => {}), // pesan lama mungkin sudah terhapus / terlalu tua
+      showMainMenu(ctx),
+    ]);
   });
 
   return {

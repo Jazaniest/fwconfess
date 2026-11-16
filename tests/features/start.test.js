@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import startCommand from '../../src/commands/start.js';
 import { configService } from '../../src/services/config.service.js';
-import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { createTestBot, sendUpdate, deferred } from '../helpers/bot.js';
 import { command, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -16,7 +16,7 @@ const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const same = (a, b) => String(a) === String(b);
 
 // status per chat id: { [chatId]: 'member' | 'left' | ... | { status, is_member } | Error }
-function buildBot(members = {}) {
+function buildBot(members = {}, responses = {}) {
   const bot = createTestBot({
     responses: {
       getChatMember: (p) => {
@@ -25,6 +25,7 @@ function buildBot(members = {}) {
         const base = typeof v === 'string' ? { status: v } : v;
         return { ...base, user: { id: p.user_id, is_bot: false, first_name: 'T' } };
       },
+      ...responses,
     },
   });
   bot.use((ctx, next) => { bot.lastSession = ctx.session; return next(); });
@@ -273,6 +274,25 @@ describe('fitur /start & menu', () => {
       const bot = buildBot();
       await click(bot, 'back_to_main');
       expect(bot.callsTo('deleteMessage')).toHaveLength(1);
+      expect(texts(bot)[0]).toMatch(/Halo/);
+    });
+
+    it('back_to_main: menu baru dikirim bersamaan dengan penghapusan pesan lama (tidak menunggu)', async () => {
+      const gate = deferred();
+      const bot = buildBot({}, { deleteMessage: () => gate.promise });
+      const done = click(bot, 'back_to_main');
+      try {
+        await vi.waitFor(() => expect(texts(bot)).toHaveLength(1), { timeout: 2000, interval: 20 });
+        expect(texts(bot)[0]).toMatch(/Halo/);
+      } finally {
+        gate.resolve(true);
+        await done;
+      }
+    });
+
+    it('back_to_main: penghapusan gagal (pesan sudah hilang) tidak menggagalkan menu', async () => {
+      const bot = buildBot({}, { deleteMessage: () => { throw new Error('Bad Request: message to delete not found'); } });
+      await click(bot, 'back_to_main');
       expect(texts(bot)[0]).toMatch(/Halo/);
     });
 
