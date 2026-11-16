@@ -12,7 +12,7 @@ import { formatConfessionMessage } from '../../src/utils/formatters.js';
 import confessCommand from '../../src/commands/confess.js';
 import createBanMiddleware from '../../src/middleware/ban.js';
 import * as BanRepo from '../../src/repositories/ban.repo.js';
-import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { createTestBot, sendUpdate, deferred } from '../helpers/bot.js';
 import { callbackQuery, textMessage, command } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -31,7 +31,7 @@ const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const same = (a, b) => String(a) === String(b);
 
 /** Bot dengan rangkaian yang sama seperti src/bot.js: session -> ban -> confessCommand -> router teks. */
-function buildBot({ failChannel = false, failGroup = false } = {}) {
+function buildBot({ failChannel = false, failGroup = false, groupGate = null } = {}) {
   const fakeMsg = (p, id, type) => ({
     message_id: id, date: 0, chat: { id: p.chat_id, type }, text: p.text,
   });
@@ -45,6 +45,8 @@ function buildBot({ failChannel = false, failGroup = false } = {}) {
         }
         if (same(p.chat_id, GROUP)) {
           if (failGroup) throw new Error('Forbidden: bot was kicked');
+          // groupGate: kiriman ke grup "masih di jalan" sampai promise ini selesai (uji kirim bersamaan)
+          if (groupGate) return groupGate.then(() => fakeMsg(p, GROUP_MSG_ID, 'supergroup'));
           return fakeMsg(p, GROUP_MSG_ID, 'supergroup');
         }
         return fakeMsg(p, ++seq, 'private');
@@ -108,20 +110,53 @@ describe('fitur kirim menfess', () => {
       expect(chMsg.payload.text.startsWith('💭 *ANONYMOUS CONFESSION*\n\nHalo dunia\n\n')).toBe(true);
       expect(chMsg.payload.text.endsWith('\n\n#curhat #galau')).toBe(true);
       expect(toChat(bot, GROUP)[0].payload.text).toBe(chMsg.payload.text);
-      expect(chMsg.payload.reply_markup.inline_keyboard[0]).toEqual([
-        { text: '💬 Comment', url: `https://t.me/c/1000000002/${GROUP_MSG_ID}/${GROUP_MSG_ID}` },
-        { text: '💝 Hit Me', callback_data: `hitme_${U}` },
+      // Channel dikirim bersamaan dengan grup diskusi, jadi saat terbit baru ada tombol Hit Me.
+      expect(chMsg.payload.reply_markup.inline_keyboard).toEqual([
+        [{ text: '💝 Hit Me', callback_data: `hitme_${U}` }],
       ]);
 
-      // tombol Show Me & Report ditambahkan lewat editMessageReplyMarkup ke pesan channel
+      // tombol Comment (butuh id pesan grup), Show Me & Report dipasang lewat editMessageReplyMarkup ke pesan channel
       const [row] = await confessions();
       const [edit] = bot.callsTo('editMessageReplyMarkup');
       expect(String(edit.payload.chat_id)).toBe(CHANNEL);
       expect(edit.payload.message_id).toBe(CHANNEL_MSG_ID);
+      expect(edit.payload.reply_markup.inline_keyboard[0]).toEqual([
+        { text: '💬 Comment', url: `https://t.me/c/1000000002/${GROUP_MSG_ID}/${GROUP_MSG_ID}` },
+        { text: '💝 Hit Me', callback_data: `hitme_${U}` },
+      ]);
       const flat = edit.payload.reply_markup.inline_keyboard.flat();
       expect(flat).toContainEqual(expect.objectContaining({ callback_data: `show_me:${CHANNEL_MSG_ID}` }));
       expect(flat).toContainEqual({ text: '🚩 Report', callback_data: `report_start_${CHANNEL_MSG_ID}` });
       expect(row.id).not.toBe(CHANNEL_MSG_ID);
+    });
+
+    it('grup diskusi dan channel dikirim bersamaan: channel tidak menunggu grup', async () => {
+      const gate = deferred();
+      const bot = buildBot({ groupGate: gate.promise });
+      await press(bot);
+      const done = submit(bot, 'Halo paralel');
+      try {
+        await vi.waitFor(() => expect(channelMsgs(bot)).toHaveLength(1), { timeout: 2000, interval: 20 });
+        // tombol Comment butuh id pesan grup: edit menunggu grup selesai
+        expect(bot.callsTo('editMessageReplyMarkup')).toHaveLength(0);
+      } finally {
+        gate.resolve();
+        await done;
+      }
+      const [edit] = bot.callsTo('editMessageReplyMarkup');
+      expect(edit.payload.reply_markup.inline_keyboard[0][0]).toEqual(
+        { text: '💬 Comment', url: `https://t.me/c/1000000002/${GROUP_MSG_ID}/${GROUP_MSG_ID}` }
+      );
+      expect(replies(bot).at(-1)).toContain('Menfess berhasil dipublish');
+      expect((await confessions())[0].status).toBe('published');
+    });
+
+    it('channel gagal saat grup masih berjalan: menfess gagal bersih, tidak ada edit tombol', async () => {
+      const bot = buildBot({ failChannel: true });
+      await sendConfession(bot, 'gagal channel');
+      expect(bot.callsTo('editMessageReplyMarkup')).toHaveLength(0);
+      expect((await confessions())[0].status).toBe('failed');
+      expect(await rateRows()).toHaveLength(0);
     });
 
     it('data yang tersimpan benar (query langsung)', async () => {

@@ -49,7 +49,7 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
 
   /**
    * Kirim menfess. Alur dibuat PENDEK karena tiap panggilan Telegram ≈ 1 RTT (±220 ms dari server ini):
-   *   simpan pending (DB) -> grup diskusi -> channel -> [tombol Show Me/Report ‖ balasan sukses ke user]
+   *   simpan pending (DB) -> [grup diskusi ‖ channel] -> [tombol Comment/Show Me/Report ‖ balasan sukses ke user]
    * Yang tidak perlu ditunggu user (leaderboard, achievement) dijalankan sesudah balasan sukses.
    *
    * Sebelum channel menerima pesan, kegagalan melempar error (pemanggil melepas slot/saldo). Sesudah pesan
@@ -71,14 +71,20 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
 
         const finalMessage = `${formatConfessionMessage(finalMessageBody, user)}\n\n${tags.join(' ')}`;
 
-        const commentUrl = await commentSystem.sendToDiscussionGroup(ctx, finalMessage);
+        // 2. Grup diskusi dan channel dikirim BERSAMAAN (dulu berurutan = satu round-trip Telegram ekstra).
+        //    Tombol Comment butuh id pesan grup, jadi channel terbit dengan tombol Hit Me saja dan tombol
+        //    Comment dipasang lewat edit di bawah, bersama Show Me & Report.
+        const groupSend = commentSystem.sendToDiscussionGroup(ctx, finalMessage); // tidak pernah melempar (null bila gagal)
+        let commentUrl = null;
+        try {
+            result = await ctx.telegram.sendMessage(targetChannelId, finalMessage, {
+                parse_mode: 'Markdown',
+                reply_markup: { inline_keyboard: commentSystem.createInlineKeyboard(null, user.telegram_id, confessionId) }
+            });
+        } finally {
+            commentUrl = await groupSend;
+        }
         inlineKeyboard = commentSystem.createInlineKeyboard(commentUrl, user.telegram_id, confessionId);
-
-        // 2. Kirim ke channel
-        result = await ctx.telegram.sendMessage(targetChannelId, finalMessage, {
-            parse_mode: 'Markdown',
-            reply_markup: { inline_keyboard: inlineKeyboard }
-        });
     } catch (error) {
         // Belum terbit: tandai gagal dan lempar agar pemanggil melepas slot/saldo.
         if (confessionId) {
@@ -94,7 +100,8 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
         console.error('⚠️ Gagal memfinalisasi menfess (sudah terbit di channel):', err.message);
     }
 
-    // Tombol Show Me & Report (butuh message_id channel) dan balasan sukses ke user dikirim BERSAMAAN.
+    // Tombol Comment (butuh id pesan grup), Show Me & Report (butuh message_id channel) dan balasan sukses
+    // ke user dikirim BERSAMAAN.
     const addButtons = async () => {
         try {
             const buttons = [
