@@ -29,21 +29,46 @@ export default function hitMeCommand(bot) {
   setupChatManagementHandlers(bot, chatManager);
   setupAdminHandlers(bot, chatManager, requestManager);
 
-  // Tombol Hit Me/Super Hit bisa diklik di channel/grup. Semua balasan harus ke DM hitter
-  // (bukan ke chat umum); di chat non-private kita cek dulu bot bisa mengirim DM ke hitter.
+  // Tombol Hit Me/Super Hit bisa diklik di channel/grup. Semua balasan harus ke DM hitter (bukan ke chat umum).
   const isPrivate = (ctx) => ctx.chat?.type === 'private';
-  const say = (ctx, text, extra) => isPrivate(ctx)
-    ? ctx.reply(text, extra)
-    : ctx.telegram.sendMessage(ctx.from.id, text, extra);
-  async function canDm(ctx) {
-    if (isPrivate(ctx)) return true;
-    try {
-      await ctx.telegram.sendMessage(ctx.from.id, '🔄 Memproses permintaan kamu...');
-      return true;
-    } catch {
-      await ctx.answerCbQuery('⚠️ Mohon start chat dengan bot terlebih dahulu untuk menggunakan Hit Me!', { show_alert: true });
-      return false;
-    }
+
+  /**
+   * Pengirim pesan ke DM hitter untuk SATU klik tombol.
+   *
+   * DM pertama sekaligus menjadi uji "bot boleh mengirim DM ke hitter" (dulu ada pesan uji terpisah
+   * "Memproses permintaan kamu..." = satu round-trip Telegram ekstra di setiap klik). Setelah DM pertama,
+   * callback dijawab SEKALI: berhasil -> toast/jawaban kosong; gagal -> alert minta start bot. Alert harus
+   * menjadi jawaban pertama karena Telegram hanya menampilkan jawaban pertama sebuah callback.
+   *
+   * `dm` tidak pernah melempar: mengembalikan pesan terkirim, atau null bila gagal.
+   */
+  function hitterMessenger(ctx) {
+    let answered = false;
+    const answerOnce = async (text, extra) => {
+      if (answered) return;
+      answered = true;
+      await ctx.answerCbQuery(text, extra).catch(() => {});
+    };
+    const dm = async (text, extra) => {
+      try {
+        const sent = isPrivate(ctx)
+          ? await ctx.reply(text, extra)
+          : await ctx.telegram.sendMessage(ctx.from.id, text, extra);
+        await answerOnce(isPrivate(ctx) ? undefined : '📩 Cek chat pribadi dengan bot.');
+        return sent;
+      } catch (error) {
+        console.error(`Gagal mengirim DM ke hitter ${ctx.from.id}:`, error.message);
+        await answerOnce(
+          isPrivate(ctx)
+            ? '❌ Terjadi kesalahan. Silakan coba lagi nanti.'
+            : '⚠️ Mohon start chat dengan bot terlebih dahulu untuk menggunakan Hit Me!',
+          { show_alert: true }
+        );
+        return null;
+      }
+    };
+    // Jaring pengaman: bila suatu jalur selesai tanpa DM sama sekali, ikon loading tombol tetap dimatikan.
+    return { dm, ensureAnswered: () => answerOnce() };
   }
 
   // Handler untuk tombol Hit Me
@@ -56,11 +81,9 @@ export default function hitMeCommand(bot) {
         return ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', { show_alert: true });
       }
 
-      if (!(await canDm(ctx))) return;
-      if (isPrivate(ctx)) await ctx.answerCbQuery();
-      else await ctx.answerCbQuery('🔄 Memproses Hit Me...');
-
-      await processHitMeRequest(ctx, confessionAuthorId, hitterId, requestManager);
+      const { dm, ensureAnswered } = hitterMessenger(ctx);
+      await processHitMeRequest(ctx, dm, confessionAuthorId, hitterId, requestManager);
+      await ensureAnswered();
     } catch (error) {
       console.error('Error in hit me handler:', error);
       await ctx.answerCbQuery('❌ Terjadi kesalahan. Silakan coba lagi nanti.', { show_alert: true }).catch(() => {});
@@ -73,15 +96,14 @@ export default function hitMeCommand(bot) {
     if (await chatManager.isUserInChat(hitterId)) {
       return ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', { show_alert: true });
     }
-    if (!(await canDm(ctx))) return;
-    await ctx.answerCbQuery();
+    const { dm, ensureAnswered } = hitterMessenger(ctx);
 
     try {
         const SUPER_HIT_COST = 1;
         const wallet = await EconomyRepo.getWallet(hitterId);
 
         if (wallet.balance < SUPER_HIT_COST) {
-            return say(ctx,
+            return await dm(
                 `⚠️ Koin tidak cukup!\n\nKamu butuh *${SUPER_HIT_COST} koin* untuk Super Hit, tapi saldo kamu hanya *${wallet.balance} koin*.\n\nSilakan top up terlebih dahulu.`,
                 {
                     parse_mode: 'Markdown',
@@ -100,14 +122,14 @@ export default function hitMeCommand(bot) {
         );
 
         if (!success) {
-            return say(ctx, '❌ Gagal menggunakan koin. Saldo mungkin tidak mencukupi. Coba lagi.');
+            return await dm('❌ Gagal menggunakan koin. Saldo mungkin tidak mencukupi. Coba lagi.');
         }
 
         // Jika berhasil, proses seperti Hit Me biasa tapi dengan prioritas
         const confessionAuthorId = parseInt(ctx.match[1]);
         let processed = false;
         try {
-            processed = await processHitMeRequest(ctx, confessionAuthorId, hitterId, requestManager, true); // true untuk isSuperHit
+            processed = await processHitMeRequest(ctx, dm, confessionAuthorId, hitterId, requestManager, true); // true untuk isSuperHit
         } catch (e) {
             console.error('Super hit processing threw:', e);
         }
@@ -121,19 +143,22 @@ export default function hitMeCommand(bot) {
                 `Refund Super Hit gagal untuk user ${ctx.match[1]}`
             );
             if (!refunded) console.error(`❌ REFUND SUPER HIT GAGAL: user ${hitterId}, ${SUPER_HIT_COST} koin`);
-            await say(ctx, '↩️ Super Hit gagal diproses. Koin kamu sudah dikembalikan.');
+            await dm('↩️ Super Hit gagal diproses. Koin kamu sudah dikembalikan.');
         }
 
     } catch (error) {
         console.error('Error in super hit handler:', error);
-        await say(ctx, '❌ Terjadi kesalahan saat mengirim Super Hit.').catch(() => {});
+        await dm('❌ Terjadi kesalahan saat mengirim Super Hit.');
+    } finally {
+        await ensureAnswered();
     }
   });
 
   /**
    * Process Hit Me request
+   * @param {(text: string, extra?: object) => Promise<object|null>} dm pengirim DM hitter (lihat hitterMessenger)
    */
-  async function processHitMeRequest(ctx, confessionAuthorId, hitterId, requestManager, isSuperHit = false) {
+  async function processHitMeRequest(ctx, dm, confessionAuthorId, hitterId, requestManager, isSuperHit = false) {
     try {
       console.log(`=== PROCESSING HIT ME REQUEST (Super: ${isSuperHit}) ===`);
 
@@ -144,7 +169,7 @@ export default function hitMeCommand(bot) {
         const message = validationResult.message;
         const keyboard = validationResult.keyboard;
 
-        await say(ctx, message, keyboard?.reply_markup ? { reply_markup: keyboard.reply_markup } : {});
+        await dm(message, keyboard?.reply_markup ? { reply_markup: keyboard.reply_markup } : {});
         return false;
       }
 
@@ -153,7 +178,8 @@ export default function hitMeCommand(bot) {
         confessionAuthorId,
         hitterId,
         validationResult.confession,
-        isSuperHit
+        isSuperHit,
+        dm
       );
       if (success !== true) return false;
 
@@ -174,7 +200,7 @@ export default function hitMeCommand(bot) {
       console.error('Error processing hit me request:', error);
       const errorMessage = '❌ Terjadi kesalahan. Silakan coba lagi nanti.';
 
-      await say(ctx, errorMessage).catch(() => {});
+      await dm(errorMessage);
       return false;
     }
   }

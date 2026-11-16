@@ -62,9 +62,11 @@ export class ChatManager {
      * Pengecekan "sedang chat" + INSERT berjalan dalam satu transaksi yang mengunci baris kedua user
      * (urut menurut id agar dua transaksi tidak saling tunggu / deadlock), sehingga dua persetujuan yang
      * bersamaan tidak sama-sama lolos pengecekan. Tidak ada UNIQUE di DB (MySQL tak punya indeks parsial).
+     * @param {{notify?: boolean}} [opts] notify=false: pemanggil mengirim notifySessionStart() sendiri
+     *   (mis. bersamaan dengan panggilan Telegram lain, agar tidak berurutan).
      * @returns {Promise<{id:number}|null>} null bila salah satu pihak sudah punya chat aktif (tidak ada yang dibuat).
      */
-    async createChatSession(confessionId, confessorId, hitterId) {
+    async createChatSession(confessionId, confessorId, hitterId, { notify = true } = {}) {
         let sessionId;
         const conn = await db.getConnection();
         try {
@@ -94,7 +96,7 @@ export class ChatManager {
         }
 
         // Notifikasi di luar transaksi (jaringan Telegram tidak boleh menahan kunci baris).
-        await this.notifySessionStart(confessorId, hitterId, sessionId);
+        if (notify) await this.notifySessionStart(confessorId, hitterId, sessionId);
         return { id: sessionId };
     }
 
@@ -115,14 +117,14 @@ export class ChatManager {
 
             const endMessage = '❌ *Chat Anonymous Berakhir*\n\n👋 Chat session telah diakhiri.';
 
-            // Notify both users
-            await ctx.reply(endMessage, { parse_mode: 'Markdown' });
+            // Kedua pihak diberi tahu BERSAMAAN (1 round-trip Telegram, bukan 2 berurutan).
+            // Gagal memberi tahu lawan chat (mis. dia memblokir bot) tidak membatalkan apa pun.
             const partnerId = session.confessor_id === userId ? session.hitter_id : session.confessor_id;
-            try {
-                await this.bot.telegram.sendMessage(partnerId, endMessage, { parse_mode: 'Markdown' });
-            } catch (e) {
-                console.error(`Could not notify partner ${partnerId} of chat end:`, e.message);
-            }
+            await Promise.all([
+                ctx.reply(endMessage, { parse_mode: 'Markdown' }),
+                this.bot.telegram.sendMessage(partnerId, endMessage, { parse_mode: 'Markdown' })
+                    .catch((e) => console.error(`Could not notify partner ${partnerId} of chat end:`, e.message)),
+            ]);
             return true;
         } catch (error) {
             console.error('Error ending chat session:', error);
@@ -135,22 +137,22 @@ export class ChatManager {
      * Notify both users about session start
      */
     async notifySessionStart(confessorId, hitterId, sessionId) {
-        try {
-            const commonKeyboard = Markup.inlineKeyboard([
-                [Markup.button.callback('🎭 Reveal', `reveal_request_${sessionId}`)],
-                [Markup.button.callback('❌ End Chat', `end_chat_${sessionId}`)]
-            ]);
+        const commonKeyboard = Markup.inlineKeyboard([
+            [Markup.button.callback('🎭 Reveal', `reveal_request_${sessionId}`)],
+            [Markup.button.callback('❌ End Chat', `end_chat_${sessionId}`)]
+        ]);
 
-            const startMessage = (role) => `✅ *Permintaan Diterima!*\n\n` +
-                `🔐 Chat anonymous telah dimulai! Kamu adalah *${role}*.\n` +
-                `📝 Ketik pesan untuk memulai percakapan.\n` +
-                `💡 Gunakan /endchat untuk mengakhiri.`;
+        const startMessage = (role) => `✅ *Permintaan Diterima!*\n\n` +
+            `🔐 Chat anonymous telah dimulai! Kamu adalah *${role}*.\n` +
+            `📝 Ketik pesan untuk memulai percakapan.\n` +
+            `💡 Gunakan /endchat untuk mengakhiri.`;
 
-            await this.bot.telegram.sendMessage(confessorId, startMessage('Confessor'), { parse_mode: 'Markdown', reply_markup: commonKeyboard.reply_markup });
-            await this.bot.telegram.sendMessage(hitterId, startMessage('Hitter'), { parse_mode: 'Markdown', reply_markup: commonKeyboard.reply_markup });
-        } catch (error) {
-            console.error('Error notifying session start:', error);
-        }
+        // Kedua pihak diberi tahu BERSAMAAN. Tiap kiriman menangkap error-nya sendiri: gagal ke satu pihak
+        // (mis. dia memblokir bot) tidak membatalkan pemberitahuan pihak lain. Tidak pernah melempar.
+        const send = (userId, role) => this.bot.telegram
+            .sendMessage(userId, startMessage(role), { parse_mode: 'Markdown', reply_markup: commonKeyboard.reply_markup })
+            .catch((error) => console.error(`Error notifying session start to ${userId}:`, error.message));
+        await Promise.all([send(confessorId, 'Confessor'), send(hitterId, 'Hitter')]);
     }
 
     /**

@@ -39,12 +39,15 @@ export class RequestManager {
 
     /**
      * Create hit me request
+     * @param {(text: string, extra?: object) => Promise<object|null>} [dm] pengirim DM hitter yang TIDAK melempar:
+     *   mengembalikan pesan terkirim, atau null bila gagal (lihat hitterMessenger di commands/hitme.js).
      */
-    async createHitMeRequest(ctx, confessionAuthorId, hitterId, confession, isSuperHit = false) {
+    async createHitMeRequest(ctx, confessionAuthorId, hitterId, confession, isSuperHit = false, dm = null) {
         // Tombol Hit Me bisa diklik di channel/grup: balasan harus ke DM hitter, bukan ke chat umum.
-        const reply = (text, extra) => ctx.chat?.type === 'private'
+        const reply = dm ?? ((text, extra) => (ctx.chat?.type === 'private'
             ? ctx.reply(text, extra)
-            : this.bot.telegram.sendMessage(hitterId, text, extra);
+            : this.bot.telegram.sendMessage(hitterId, text, extra)
+        ).catch(() => null));
 
         try {
             // Rate limit check (not for Super Hit)
@@ -78,6 +81,15 @@ export class RequestManager {
             );
             const requestId = result.insertId;
 
+            // Tanda terima ke hitter DULU. Ini sekaligus memastikan hitter bisa menerima DM sebelum pembuat
+            // confession dihubungi (pengganti pesan uji terpisah, hemat satu round-trip Telegram): bila gagal,
+            // permintaan dibatalkan dan pembuat confession tidak menerima apa pun.
+            const successMessage = isSuperHit ? '🌟 *Super Hit Terkirim!*' : '📤 *Permintaan Hit Me Terkirim!*';
+            if (!(await reply(successMessage, { parse_mode: 'Markdown' }))) {
+                await db.query("DELETE FROM `hitme_requests` WHERE id = ?", [requestId]);
+                return false;
+            }
+
             // Notify confessor ONLY if this is the first request in their queue
             if (isFirstRequest) {
                 const delivered = await this.sendApprovalRequest(ctx, requestId, confessionAuthorId, hitterId, isSuperHit);
@@ -91,13 +103,10 @@ export class RequestManager {
                 await ConfessionRepo.recordActionSent(hitterId, 'hitme');
             }
 
-            const successMessage = isSuperHit ? '🌟 *Super Hit Terkirim!*' : '📤 *Permintaan Hit Me Terkirim!*';
-            await reply(successMessage, { parse_mode: 'Markdown' });
-
             return true;
         } catch (error) {
             console.error('Error creating hit me request:', error);
-            await reply('❌ Terjadi kesalahan saat membuat permintaan.').catch(() => {});
+            await reply('❌ Terjadi kesalahan saat membuat permintaan.');
             return false;
         }
     }
@@ -158,7 +167,9 @@ export class RequestManager {
         // Klaim atomik: klik ganda / paralel hanya membuat satu sesi
         const [claimed] = await db.query("UPDATE `hitme_requests` SET `status` = 'approved' WHERE `id` = ? AND `status` = 'pending'", [requestId]);
         if (claimed.affectedRows !== 1) return;
-        const session = await this.chatManager.createChatSession(request.confession_id, request.confession_author_id, request.hitter_id);
+        const session = await this.chatManager.createChatSession(
+            request.confession_id, request.confession_author_id, request.hitter_id, { notify: false }
+        );
         if (!session) {
             // Kalah balapan: salah satu pihak baru saja mendapat chat aktif dari persetujuan lain. Kembalikan klaim
             // agar request tidak tersangkut 'approved' tanpa chat, lalu tolak dengan jelas.
@@ -172,7 +183,14 @@ export class RequestManager {
             return;
         }
 
-        await ctx.editMessageText('✅ *Permintaan Diterima!*\n\nChat anonymous telah dimulai. Silakan cek chat personal dari bot.');
+        // Pemberitahuan ke kedua pihak dan edit pesan persetujuan dikirim BERSAMAAN
+        // (1 round-trip Telegram, bukan 3 berurutan). notifySessionStart tidak pernah melempar.
+        const notified = this.chatManager.notifySessionStart(request.confession_author_id, request.hitter_id, session.id);
+        try {
+            await ctx.editMessageText('✅ *Permintaan Diterima!*\n\nChat anonymous telah dimulai. Silakan cek chat personal dari bot.');
+        } finally {
+            await notified;
+        }
 
         // Process next in queue for the confessor
         const nextRequest = await getNextPendingRequest(request.confession_author_id);

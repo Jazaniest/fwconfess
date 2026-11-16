@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import hitMeCommand from '../../src/commands/hitme.js';
 import * as EconomyRepo from '../../src/repositories/economy.repo.js';
-import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { createTestBot, sendUpdate, deferred } from '../helpers/bot.js';
 import { command, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -198,6 +198,49 @@ describe('fitur Hit me / chat anonim', () => {
       expect(alerts.at(-1).payload.show_alert).toBe(true);
       expect(await requests()).toHaveLength(0);
     });
+
+    it('hitter tak bisa di-DM: pembuat confession TIDAK dihubungi, kuota tidak terpakai, alert satu-satunya jawaban', async () => {
+      const bot = buildBot({ blocked: [HITTER] });
+      await hit(bot, HITTER, OWNER, { chatId: -1001000000009, chatType: 'supergroup' });
+      expect(to(bot, OWNER)).toHaveLength(0);
+      expect(await q('SELECT * FROM action_rate_limits')).toHaveLength(0);
+      expect(await q('SELECT * FROM leaderboards')).toHaveLength(0);
+      expect(bot.callsTo('answerCallbackQuery')).toHaveLength(1); // Telegram hanya menampilkan jawaban pertama
+    });
+
+    it('user belum terdaftar & belum start bot: alert, tanpa request', async () => {
+      const bot = buildBot({ blocked: [555555] });
+      await hit(bot, 555555, OWNER, { chatId: -1001000000009, chatType: 'supergroup' });
+      const alerts = bot.callsTo('answerCallbackQuery');
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0].payload.text).toMatch(/start chat dengan bot/);
+      expect(alerts[0].payload.show_alert).toBe(true);
+      expect(await requests()).toHaveLength(0);
+    });
+
+    it('tanpa pesan uji terpisah: tanda terima adalah satu-satunya DM ke hitter, dikirim SEBELUM pembuat dihubungi', async () => {
+      const bot = buildBot();
+      await hit(bot, HITTER, OWNER, { chatId: -1001000000009, chatType: 'supergroup' });
+      expect(texts(bot, HITTER)).toEqual(['📤 *Permintaan Hit Me Terkirim!*']);
+      expect(bot.callsTo('sendMessage').map((c) => String(c.payload.chat_id))).toEqual([String(HITTER), String(OWNER)]);
+    });
+
+    it('callback dijawab sekali, dengan toast yang mengarahkan ke chat pribadi', async () => {
+      const bot = buildBot();
+      await hit(bot, HITTER, OWNER, { chatId: -1001000000009, chatType: 'supergroup' });
+      const answers = bot.callsTo('answerCallbackQuery');
+      expect(answers).toHaveLength(1);
+      expect(answers[0].payload.text).toMatch(/Cek chat pribadi dengan bot/);
+      expect(answers[0].payload.show_alert).toBeUndefined();
+    });
+
+    it('klik di chat pribadi: callback dijawab sekali tanpa teks', async () => {
+      const bot = buildBot();
+      await hit(bot);
+      const answers = bot.callsTo('answerCallbackQuery');
+      expect(answers).toHaveLength(1);
+      expect(answers[0].payload.text).toBeUndefined();
+    });
   });
 
   describe('antrian & persetujuan', () => {
@@ -223,6 +266,53 @@ describe('fitur Hit me / chat anonim', () => {
       expect(texts(bot, HITTER).at(-1)).toMatch(/Hitter/);
       expect(await bot.hit.chatManager.isUserInChat(HITTER)).toBe(true);
       expect(await bot.hit.chatManager.isUserInChat(OWNER)).toBe(true);
+    });
+
+    it('terima: pemberitahuan ke kedua pihak dan edit pesan dikirim bersamaan (bukan berurutan)', async () => {
+      const gate = deferred();
+      let hold = false;
+      const bot = buildBot({
+        responses: {
+          sendMessage: (p) => {
+            const msg = { message_id: 1, date: 0, chat: { id: p.chat_id, type: 'private' }, text: p.text };
+            // Tahan kiriman ke pembuat confession: kiriman lain tidak boleh ikut tertahan.
+            return hold && same(p.chat_id, OWNER) ? gate.promise.then(() => msg) : msg;
+          },
+        },
+      });
+      await hit(bot);
+      const data = approvalBtn(bot, 'approve');
+      bot.resetCalls();
+      hold = true;
+      const done = click(bot, data, OWNER);
+      try {
+        await vi.waitFor(() => {
+          expect(texts(bot, HITTER).some((t) => /Kamu adalah \*Hitter\*/.test(t))).toBe(true);
+          expect(bot.callsTo('editMessageText')).toHaveLength(1);
+        }, { timeout: 2000, interval: 20 });
+      } finally {
+        gate.resolve();
+        await done;
+      }
+    });
+
+    it('terima: pemberitahuan ke pembuat gagal, hitter tetap diberi tahu dan sesi tetap aktif', async () => {
+      let fail = false;
+      const bot = buildBot({
+        responses: {
+          sendMessage: (p) => {
+            if (fail && same(p.chat_id, OWNER)) throw Object.assign(new Error('Forbidden: bot was blocked by the user'), { code: 403 });
+            return { message_id: 1, date: 0, chat: { id: p.chat_id, type: 'private' }, text: p.text };
+          },
+        },
+      });
+      await hit(bot);
+      const data = approvalBtn(bot, 'approve');
+      fail = true;
+      await click(bot, data, OWNER);
+      expect(texts(bot, HITTER).some((t) => /Kamu adalah \*Hitter\*/.test(t))).toBe(true);
+      expect((await chats())[0].status).toBe('active');
+      expect(bot.callsTo('editMessageText').at(-1).payload.text).toMatch(/Permintaan Diterima/);
     });
 
     it('tolak: hitter diberi tahu; antrian maju ke hitter berikutnya', async () => {
@@ -453,6 +543,29 @@ describe('fitur Hit me / chat anonim', () => {
       expect(to(bot, OWNER)).toHaveLength(0);
     });
 
+    it('/endchat: lawan chat diberi tahu bersamaan dengan yang mengakhiri (tidak menunggu)', async () => {
+      const gate = deferred();
+      let hold = false;
+      const bot = buildBot({
+        responses: {
+          sendMessage: (p) => {
+            const msg = { message_id: 1, date: 0, chat: { id: p.chat_id, type: 'private' }, text: p.text };
+            return hold && same(p.chat_id, HITTER) ? gate.promise.then(() => msg) : msg;
+          },
+        },
+      });
+      await startChat(bot);
+      hold = true;
+      const done = sendUpdate(bot, command('endchat', '', { userId: HITTER }));
+      try {
+        await vi.waitFor(() => expect(texts(bot, OWNER).at(-1)).toMatch(/Chat Anonymous Berakhir/), { timeout: 2000, interval: 20 });
+      } finally {
+        gate.resolve();
+        await done;
+      }
+      expect(texts(bot, HITTER).at(-1)).toMatch(/Chat Anonymous Berakhir/);
+    });
+
     it('tombol End Chat dari pesan awal sesi (end_chat_<id>) berfungsi', async () => {
       const bot = buildBot();
       await hit(bot);
@@ -565,6 +678,28 @@ describe('fitur Hit me / chat anonim', () => {
       await click(bot, `superhit_${OWNER}`, HITTER, { chatId: CH, chatType: 'supergroup' });
       expect(to(bot, CH)).toHaveLength(0);
       expect(texts(bot, HITTER).join('\n')).toMatch(/Koin tidak cukup/);
+    });
+
+    it('dari channel, hitter tak bisa di-DM: koin utuh, tanpa request, pembuat tidak dihubungi, alert', async () => {
+      await EconomyRepo.addCoins(HITTER, 2, 'test', 'seed');
+      const bot = buildBot({ blocked: [HITTER] });
+      await click(bot, `superhit_${OWNER}`, HITTER, { chatId: -1001000000009, chatType: 'supergroup' });
+      expect(await coins()).toBe(2);
+      expect(await requests()).toHaveLength(0);
+      expect(to(bot, OWNER)).toHaveLength(0);
+      const alerts = bot.callsTo('answerCallbackQuery');
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0].payload.text).toMatch(/start chat dengan bot/);
+      expect(alerts[0].payload.show_alert).toBe(true);
+    });
+
+    it('dari channel: tanpa pesan uji terpisah, tanda terima lalu permintaan ke pembuat', async () => {
+      await EconomyRepo.addCoins(HITTER, 1, 'test', 'seed');
+      const bot = buildBot();
+      await click(bot, `superhit_${OWNER}`, HITTER, { chatId: -1001000000009, chatType: 'supergroup' });
+      expect(texts(bot, HITTER)).toEqual(['🌟 *Super Hit Terkirim!*']);
+      expect(bot.callsTo('sendMessage').map((c) => String(c.payload.chat_id))).toEqual([String(HITTER), String(OWNER)]);
+      expect(bot.callsTo('answerCallbackQuery')).toHaveLength(1);
     });
 
     it('sedang dalam chat: ditolak sebelum koin dipotong', async () => {
