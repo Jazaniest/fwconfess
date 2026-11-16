@@ -110,16 +110,27 @@ async function handleRankPurchase(bot, payload) {
     let claimed = false;
     let rankApplied = false;
     try {
-        const [ranks] = await db.query('SELECT price_idr FROM rank_confession_limits WHERE `rank` = ?', [rank]);
+        const [ranks] = await db.query('SELECT price_idr, is_active FROM rank_confession_limits WHERE `rank` = ?', [rank]);
         if (ranks.length === 0) {
             return console.warn(`⚠️ [RANK] Rank '${rank}' tidak ditemukan.`);
         }
         const rankData = ranks[0];
 
-        // Harga dari webhook adalah total, quantity-nya adalah harga / 1000
-        const expectedPrice = rankData.price_idr;
-        if (parseInt(price) < expectedPrice) {
+        // Sama dengan jalur koin (commands/rank.js): hanya rank AKTIF yang memang dijual dengan Rupiah.
+        // Tanpa ini, rank tanpa harga (price_idr 0/NULL) bisa didapat dengan membayar berapa pun.
+        const expectedPrice = Number(rankData.price_idr);
+        if (!rankData.is_active || !(expectedPrice > 0)) {
+            return console.warn(`⚠️ [RANK] Rank '${rank}' tidak aktif atau tidak dijual dengan Rupiah, diabaikan (transaksi ${transaction_id}).`);
+        }
+
+        // Harga dari webhook adalah total. Bentuk `!(a >= b)` juga menolak harga yang bukan angka (NaN).
+        if (!(parseInt(price) >= expectedPrice)) {
             return console.warn(`⚠️ [RANK] Harga tidak sesuai untuk rank '${rank}'. Diharapkan: ${expectedPrice}, Diterima: ${price}`);
+        }
+
+        // User harus terdaftar: tanpa ini transaksi diklaim dan pesan "Upgrade Berhasil" dikirim ke id sembarang.
+        if (!/^\d{1,15}$/.test(userId) || !(await UserRepo.getUserById(parseInt(userId)))) {
+            return console.warn(`⚠️ [RANK] User '${userId}' tidak terdaftar, diabaikan (transaksi ${transaction_id}).`);
         }
 
         // Klaim transaction_id (UNIQUE) sebelum efek apa pun; duplikat => berhenti.

@@ -173,6 +173,53 @@ describe('POST /payment/webhook', () => {
     });
   });
 
+  describe('validasi pembelian rank (sama dengan jalur koin)', () => {
+    const rankOf = async (id = USER) => (await q('SELECT `rank` FROM users WHERE telegram_id = ?', [id]))[0]?.rank;
+    const send = (app, over) => request(app).post('/payment/webhook').set(HEADER, SECRET).send(rankPayload(over));
+    const expectNothingHappened = async (bot) => {
+      expect(await rankOf()).toBe('member');
+      expect(await q('SELECT * FROM processed_payments')).toHaveLength(0); // tidak diklaim: bisa ditangani manual
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+    };
+
+    it('rank nonaktif tidak bisa dibeli walau harga cukup', async () => {
+      await q("INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('gold', 20, 0, 50000)");
+      const { app, bot } = makeApp();
+      expect((await send(app, { supporter_message: `UPGRADE;gold;${USER}`, price: 50000 })).status).toBe(200);
+      await expectNothingHappened(bot);
+    });
+
+    it.each([['0', 0], ['NULL', null]])('rank tanpa harga Rupiah (price_idr %s) tidak bisa dibeli dengan bayar berapa pun', async (_label, priceIdr) => {
+      await q("INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('mythos', 99, 1, ?)", [priceIdr]);
+      const { app, bot } = makeApp();
+      await send(app, { supporter_message: `UPGRADE;mythos;${USER}`, price: 1000 });
+      await expectNothingHappened(bot);
+    });
+
+    it('harga bukan angka ditolak', async () => {
+      const { app, bot } = makeApp();
+      await send(app, { price: 'abc' });
+      await expectNothingHappened(bot);
+    });
+
+    it.each([['tidak terdaftar', '999999'], ['bukan angka', 'abc'], ['angka + teks', `${USER}abc`]])(
+      'user id %s: tidak diklaim, tidak ada pesan "Upgrade Berhasil" ke siapa pun',
+      async (_label, id) => {
+        const { app, bot } = makeApp();
+        await send(app, { supporter_message: `UPGRADE;vip;${id}` });
+        await expectNothingHappened(bot);
+      }
+    );
+
+    it('rank aktif + harga cukup + user terdaftar: tetap berhasil', async () => {
+      const { app, bot } = makeApp();
+      await send(app, {});
+      expect(await rankOf()).toBe('vip');
+      expect(bot.callsTo('sendMessage')).toHaveLength(1);
+      expect(await q('SELECT * FROM processed_payments')).toHaveLength(1);
+    });
+  });
+
   describe('payload rusak', () => {
     it('JSON rusak => 400, server tidak crash', async () => {
       const { app } = makeApp();
