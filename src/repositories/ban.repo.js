@@ -7,8 +7,21 @@ import { db } from '../services/db.js';
 /**
  * Cek apakah user sedang dalam ban aktif.
  * Otomatis handle expired temporary ban.
+ *
+ * Dipanggil middleware ban pada SETIAP update, jadi jalur umum dibuat satu query: user tanpa ban aktif
+ * dan dengan users.is_active yang sudah benar langsung dikembalikan null, tanpa UPDATE apa pun.
+ * Jalur lengkap di bawahnya (tutup ban yang lewat waktu, ambil ban, rapikan users.is_active) hanya
+ * berjalan bila memang ada yang perlu diperiksa. Tidak ada cache: ban baru langsung berlaku.
  */
 export async function getActiveBan(telegramId) {
+  const [[state]] = await db.query(
+    `SELECT
+       (SELECT COUNT(*) FROM \`user_bans\` WHERE \`telegram_id\` = ? AND \`is_active\` = 1) AS active_bans,
+       (SELECT \`is_active\` FROM \`users\` WHERE \`telegram_id\` = ?) AS user_active`,
+    [telegramId, telegramId]
+  );
+  if (Number(state.active_bans) === 0 && state.user_active !== 0) return null;
+
   // Expire dulu ban yang sudah lewat waktunya
   await db.query(
     `UPDATE \`user_bans\` SET \`is_active\` = 0, \`unbanned_at\` = NOW()
