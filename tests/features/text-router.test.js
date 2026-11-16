@@ -1,7 +1,7 @@
 // Fitur P1: Router teks global (src/bot.js) - prioritas antar alur input teks, state basi, dan pembatalan.
 // Memakai setupBot() asli (semua command terdaftar) + MySQL test; hanya Telegram yang di-stub.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { setupBot } from '../../src/bot.js';
+import { setupBot, NO_FLOW_HINT } from '../../src/bot.js';
 import { FLOW_TTL_MS, expireStaleFlow, clearTextFlows, startFlow } from '../../src/utils/flow-state.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
 import { command, textMessage, callbackQuery } from '../helpers/updates.js';
@@ -59,6 +59,58 @@ describe('router teks: prioritas & state basi', () => {
   afterAll(async () => {
     vi.restoreAllMocks();
     await closeDb();
+  });
+
+  describe('teks tanpa alur aktif (bot tidak boleh diam di chat pribadi)', () => {
+    it('teks biasa di chat pribadi: dibalas satu petunjuk ke /start', async () => {
+      const bot = buildBot();
+      await say(bot, 'halo');
+      expect(texts(bot, A)).toHaveLength(1);
+      expect(texts(bot, A)[0]).toMatch(/\/start/);
+      expect(toChannel(bot)).toHaveLength(0);
+    });
+
+    it('user belum terdaftar juga mendapat petunjuk', async () => {
+      const bot = buildBot();
+      await say(bot, 'halo', NEW);
+      expect(texts(bot, NEW)).toHaveLength(1);
+      expect(texts(bot, NEW)[0]).toMatch(/\/start/);
+    });
+
+    it('menfess yang kedaluwarsa (> 10 menit): teks berikutnya dibalas petunjuk, bukan diam', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date() });
+      const bot = buildBot();
+      await click(bot, 'btn_confess');
+      bot.resetCalls();
+      vi.setSystemTime(new Date(Date.now() + FLOW_TTL_MS + 1000));
+      await say(bot, 'ini maunya menfess');
+      expect(toChannel(bot)).toHaveLength(0);
+      expect(texts(bot, A)).toHaveLength(1);
+      expect(texts(bot, A)[0]).toMatch(/\/start/);
+    });
+
+    it('perintah tidak dikenal di chat pribadi: dibalas petunjuk', async () => {
+      const bot = buildBot();
+      await cmd(bot, 'tidakada');
+      expect(texts(bot, A)).toHaveLength(1);
+      expect(texts(bot, A)[0]).toMatch(/Perintah tidak dikenal/);
+      expect(texts(bot, A)[0]).toMatch(/\/start/);
+    });
+
+    it('teks di grup tanpa alur: tetap tidak dibalas', async () => {
+      const bot = buildBot();
+      await say(bot, 'halo grup', A, { chatType: 'supergroup', chatId: Number(process.env.DISCUSSION_GROUP_ID) });
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+    });
+
+    it('alur aktif tetap menang: teks menfess terbit, tanpa petunjuk', async () => {
+      const bot = buildBot();
+      await click(bot, 'btn_confess');
+      bot.resetCalls();
+      await say(bot, 'menfess sungguhan');
+      expect(toChannel(bot)).toHaveLength(1);
+      expect(texts(bot, A).some((t) => /Tidak ada yang sedang menunggu|Perintah tidak dikenal/.test(t))).toBe(false);
+    });
   });
 
   describe('menfess yang ditinggalkan', () => {
@@ -215,10 +267,10 @@ describe('router teks: prioritas & state basi', () => {
   });
 
   describe('teks tanpa alur', () => {
-    it('user biasa: teks bebas diabaikan', async () => {
+    it('user biasa: teks bebas tidak diproses apa pun, hanya dibalas petunjuk', async () => {
       const bot = buildBot();
       await say(bot, 'halo bot');
-      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+      expect(bot.callsTo('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([[A, NO_FLOW_HINT]]);
       expect(await confessionsOf(A)).toHaveLength(0);
     });
 

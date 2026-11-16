@@ -2,7 +2,7 @@
 // router teks global (chat anonim > registrasi > menfess > daget > edit origin).
 // Memakai setupBot() asli (semua command terdaftar) + MySQL test; hanya Telegram yang di-stub.
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { setupBot } from '../../src/bot.js';
+import { setupBot, NO_FLOW_HINT } from '../../src/bot.js';
 import { configService } from '../../src/services/config.service.js';
 import { isAdmin } from '../../src/middleware/admin-auth.js';
 import * as BanRepo from '../../src/repositories/ban.repo.js';
@@ -80,11 +80,12 @@ describe('rakitan bot: middleware + router teks', () => {
   });
 
   describe('router teks', () => {
-    it('teks biasa tanpa state apa pun: diabaikan, tanpa error dan tanpa balasan', async () => {
+    it('teks biasa tanpa state apa pun: tanpa error, hanya dibalas petunjuk /start', async () => {
       const bot = buildBot();
       await say(bot, 'halo bot');
       expect(bot.errors).toHaveLength(0);
-      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+      expect(texts(bot, A)).toEqual([NO_FLOW_HINT]);
+      expect(bot.callsTo('sendMessage')).toHaveLength(1);
     });
 
     it('registrasi lewat bot lengkap: /register -> gender -> asal -> tersimpan', async () => {
@@ -124,7 +125,8 @@ describe('rakitan bot: middleware + router teks', () => {
       await click(bot, 'edit_origin', A);
       await say(bot, 'Bogor', B);
       expect((await q('SELECT origin FROM users WHERE telegram_id = ?', [B]))[0].origin).toBe('Medan');
-      expect(bot.callsTo('sendMessage')).toHaveLength(1); // hanya prompt edit_origin untuk A
+      expect(texts(bot, A)).toHaveLength(1); // hanya prompt edit_origin untuk A
+      expect(texts(bot, B)).toEqual([NO_FLOW_HINT]); // B tidak sedang mengedit: teksnya hanya dibalas petunjuk
     });
 
     it('teks diproses sekali saja (edit origin tidak membalas dobel)', async () => {
@@ -193,7 +195,8 @@ describe('rakitan bot: middleware + router teks', () => {
     it('user di luar chat tidak ikut terteruskan', async () => {
       const bot = buildBot();
       await say(bot, 'saya orang lain', OUTSIDER);
-      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+      // tidak diteruskan ke siapa pun: satu-satunya kiriman adalah petunjuk untuk si pengirim sendiri
+      expect(bot.callsTo('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([[OUTSIDER, NO_FLOW_HINT]]);
     });
   });
 

@@ -29,6 +29,10 @@ import { createTelegrafSessionStore, cleanupExpiredSessions } from './services/s
 
 dotenv.config();
 
+// Balasan untuk teks di chat pribadi yang tidak ditunggu alur mana pun (teks polos, tanpa parse_mode).
+export const NO_FLOW_HINT = 'ℹ️ Tidak ada yang sedang menunggu pesan ini. Ketik /start untuk membuka menu, lalu pilih yang ingin kamu lakukan.';
+export const UNKNOWN_COMMAND_HINT = '❓ Perintah tidak dikenal. Ketik /start untuk membuka menu.';
+
 /**
  * Pasang middleware, command, dan router teks ke bot. Dipisah dari startBot()
  * supaya bisa dites tanpa token asli, setMyCommands, atau cron.
@@ -82,6 +86,14 @@ export function setupBot(bot, { sessionStore = createTelegrafSessionStore() } = 
     if (daget.isUserInDagetSession(ctx)) {
       const handled = await daget.handleDagetText(ctx);
       if (handled) return;
+      return next(); // wizard daget sedang di langkah tombol: teks diabaikan tanpa balasan
+    }
+
+    // Tidak ada alur yang menunggu teks ini. Di chat pribadi beri petunjuk: tanpa balasan bot tampak macet
+    // (mis. "Kirim Menfess" ditekan lalu ditinggal lebih dari 10 menit: alurnya sudah kedaluwarsa diam-diam).
+    if (ctx.chat.type === 'private') {
+      await ctx.reply(ctx.message.text.startsWith('/') ? UNKNOWN_COMMAND_HINT : NO_FLOW_HINT);
+      return;
     }
     return next();
   });
