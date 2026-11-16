@@ -8,7 +8,9 @@ import {
     dbGetEligibleUsers,
     dbGetSelectableRanks,
 } from '../repositories/daget.repo.js';
-import { ALL_RANKS, formatDate, escMd } from '../utils/formatters.js';
+// Semua pesan di file ini memakai parse_mode 'Markdown' (gaya lama): teks di luar entitas -> escLegacyMd,
+// teks di dalam *tebal* -> inBoldLegacyMd (aturannya dijelaskan di utils/formatters.js).
+import { ALL_RANKS, formatDate, escLegacyMd, inBoldLegacyMd } from '../utils/formatters.js';
 import { isAdmin } from '../middleware/admin-auth.js';
 import { startFlow } from '../utils/flow-state.js';
 
@@ -51,7 +53,7 @@ function rankLabel(ranks, available = ALL_RANKS) {
 
 /** Baris hadiah untuk pesan (kosong untuk daget lama yang belum punya hadiah). */
 function prizeLine(prize) {
-    return prize ? `💰 Hadiah: *${escMd(prize)}*\n` : '';
+    return prize ? `💰 Hadiah: *${inBoldLegacyMd(prize)}*\n` : '';
 }
 
 function parseRanks(raw) {
@@ -77,7 +79,7 @@ async function executeDraw(bot, channelId, discussionGroupId, dagetId) {
             scheduledTimers.delete(dagetId);
             await bot.telegram.sendMessage(
                 channelId,
-                `🎲 *Daget "${escMd(daget.title)}" Dibatalkan*\n\nTidak ada peserta yang memenuhi syarat rank.`,
+                `🎲 *Daget "${inBoldLegacyMd(daget.title)}" Dibatalkan*\n\nTidak ada peserta yang memenuhi syarat rank.`,
                 { parse_mode: 'Markdown' }
             ).catch(() => { });
             return;
@@ -92,16 +94,16 @@ async function executeDraw(bot, channelId, discussionGroupId, dagetId) {
         // Pesan pengumuman ke channel
         const winnerLines = winners.map((w, i) => {
             const mention = w.username ? `@${w.username}` : `ID: ${w.telegram_id}`;
-            return `${i + 1}. ${escMd(mention)}`;
+            return `${i + 1}. ${escLegacyMd(mention)}`;
         }).join('\n');
 
         const adminHandle = process.env.ADMIN_USERNAME ? `@${String(process.env.ADMIN_USERNAME).replace(/^@/, '')}` : 'admin';
 
         const channelMsg =
             `🎉 *Pengumuman Pemenang Daget!*\n\n` +
-            `🎁 *${escMd(daget.title)}*\n` +
+            `🎁 *${inBoldLegacyMd(daget.title)}*\n` +
             prizeLine(daget.prize) +
-            `👥 Rank peserta: ${rankLabel(ranks, await dbGetSelectableRanks())}\n` +
+            `👥 Rank peserta: ${escLegacyMd(rankLabel(ranks, await dbGetSelectableRanks()))}\n` +
             `🏆 Jumlah pemenang: ${winners.length}\n\n` +
             `🥳 *Pemenang:*\n${winnerLines}\n\n` +
             `_Selamat! Segera hubungi admin untuk klaim hadiah._`;
@@ -113,10 +115,10 @@ async function executeDraw(bot, channelId, discussionGroupId, dagetId) {
             await bot.telegram.sendMessage(
                 w.telegram_id,
                 `🎉 *Selamat, kamu menang Daget!*\n\n` +
-                `🎁 *${escMd(daget.title)}*\n` +
+                `🎁 *${inBoldLegacyMd(daget.title)}*\n` +
                 prizeLine(daget.prize) + `\n` +
                 `Kamu terpilih sebagai pemenang.\n` +
-                `Segera hubungi admin ${escMd(adminHandle)} untuk klaim hadiahmu!`,
+                `Segera hubungi admin ${escLegacyMd(adminHandle)} untuk klaim hadiahmu!`,
                 { parse_mode: 'Markdown' }
             ).catch(() => { });
         }
@@ -212,7 +214,7 @@ async function showDagetList(ctx) {
     let text = `🎲 *Daget Aktif (${dagetan.length})*\n\n`;
     dagetan.forEach((d, i) => {
         const ranks = parseRanks(d.ranks);
-        text += `*${i + 1}. ${escMd(d.title)}*\n` + prizeLine(d.prize) + `⏰ Undian: ${formatDate(d.draw_at)}\n` + `🏆 Pemenang: ${d.winner_count} orang\n` + `👥 Rank: ${rankLabel(ranks, available)}\n\n`;
+        text += `*${i + 1}. ${inBoldLegacyMd(d.title)}*\n` + prizeLine(d.prize) + `⏰ Undian: ${formatDate(d.draw_at)}\n` + `🏆 Pemenang: ${d.winner_count} orang\n` + `👥 Rank: ${escLegacyMd(rankLabel(ranks, available))}\n\n`;
     });
     await ctx.reply(text, { parse_mode: 'Markdown', reply_markup: createKb.reply_markup });
 }
@@ -265,7 +267,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
         }
         await ctx.answerCbQuery();
         await ctx.reply(
-            `🛑 *Batalkan daget ini?*\n\n🎁 *${escMd(daget.title)}*\n${prizeLine(daget.prize)}⏰ Undian: ${formatDate(daget.draw_at)}\n\nPengumuman pembatalan akan dikirim ke channel. Tidak bisa diurungkan.`,
+            `🛑 *Batalkan daget ini?*\n\n🎁 *${inBoldLegacyMd(daget.title)}*\n${prizeLine(daget.prize)}⏰ Undian: ${formatDate(daget.draw_at)}\n\nPengumuman pembatalan akan dikirim ke channel. Tidak bisa diurungkan.`,
             {
                 parse_mode: 'Markdown',
                 reply_markup: Markup.inlineKeyboard([[
@@ -293,7 +295,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
         }
         await bot.telegram.sendMessage(
             channelId,
-            `🛑 *Daget "${escMd(daget.title)}" Dibatalkan*\n\nDaget ini dibatalkan oleh admin dan tidak akan diundi.`,
+            `🛑 *Daget "${inBoldLegacyMd(daget.title)}" Dibatalkan*\n\nDaget ini dibatalkan oleh admin dan tidak akan diundi.`,
             { parse_mode: 'Markdown' }
         ).catch((err) => console.error('❌ [DAGET] Gagal mengumumkan pembatalan ke channel:', err?.message));
         await ctx.reply('✅ Daget dibatalkan dan pembatalan diumumkan ke channel.', {
@@ -320,7 +322,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
         }
         await ctx.answerCbQuery();
         s.step = 'winner_count';
-        await ctx.reply(`✅ Rank dipilih: *${escMd(rankLabel(s.ranks, s.available))}*\n\n*Langkah 4 dari 5 — Jumlah Pemenang*\n\nMasukkan jumlah pemenang (angka 1–100).\nContoh: _3_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
+        await ctx.reply(`✅ Rank dipilih: *${inBoldLegacyMd(rankLabel(s.ranks, s.available))}*\n\n*Langkah 4 dari 5 — Jumlah Pemenang*\n\nMasukkan jumlah pemenang (angka 1–100).\nContoh: _3_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
     });
 
     // ── Toggle rank individual (rank dinamis dari rank_confession_limits) ───────
@@ -361,7 +363,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
 
         scheduleDraw(bot, channelId, discussionGroupId, dagetId, drawAt);
 
-        const announcementText = `🎲 *Daget Baru Telah Dibuat!*\n\n` + `🎁 Judul: *${escMd(title)}*\n` + prizeLine(prize) + `👥 Rank peserta: ${escMd(rankLabel(ranks, available))}\n` + `🏆 Jumlah pemenang: *${winnerCount} orang*\n` + `⏰ Akan diundi pada: *${formatDate(drawAt)}*\n\n` + `Semoga beruntung!`;
+        const announcementText = `🎲 *Daget Baru Telah Dibuat!*\n\n` + `🎁 Judul: *${inBoldLegacyMd(title)}*\n` + prizeLine(prize) + `👥 Rank peserta: ${escLegacyMd(rankLabel(ranks, available))}\n` + `🏆 Jumlah pemenang: *${winnerCount} orang*\n` + `⏰ Akan diundi pada: *${formatDate(drawAt)}*\n\n` + `Semoga beruntung!`;
         let announced = true;
         await bot.telegram.sendMessage(channelId, announcementText, { parse_mode: 'Markdown' }).catch((err) => {
             announced = false;
@@ -401,7 +403,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
             }
             session.title = text;
             session.step = 'prize';
-            await ctx.reply(`✅ Judul: *${escMd(text)}*\n\n*Langkah 2 dari 5 — Hadiah*\n\nKetik hadiah yang dibagikan.\nContoh: _Pulsa 50rb_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
+            await ctx.reply(`✅ Judul: *${inBoldLegacyMd(text)}*\n\n*Langkah 2 dari 5 — Hadiah*\n\nKetik hadiah yang dibagikan.\nContoh: _Pulsa 50rb_`, { parse_mode: 'Markdown', reply_markup: cancelKeyboard() });
             return true;
         }
 
@@ -413,7 +415,7 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
             }
             session.prize = text;
             session.step = 'ranks';
-            await ctx.reply(`✅ Hadiah: *${escMd(text)}*\n\n*Langkah 3 dari 5 — Pilih Rank Peserta*\n\nPilih rank yang boleh ikut, lalu tekan ➡️ Lanjut.`, { parse_mode: 'Markdown', reply_markup: buildRankKeyboard(session.available, []).reply_markup });
+            await ctx.reply(`✅ Hadiah: *${inBoldLegacyMd(text)}*\n\n*Langkah 3 dari 5 — Pilih Rank Peserta*\n\nPilih rank yang boleh ikut, lalu tekan ➡️ Lanjut.`, { parse_mode: 'Markdown', reply_markup: buildRankKeyboard(session.available, []).reply_markup });
             return true;
         }
 
@@ -453,9 +455,9 @@ export default function dagetCommand(bot, channelId, discussionGroupId) {
             const pool = await dbGetEligibleUsers(ranks);
             await ctx.reply(
                 `📋 *Konfirmasi Daget*\n\n` +
-                `🎁 Judul: *${escMd(title)}*\n` +
+                `🎁 Judul: *${inBoldLegacyMd(title)}*\n` +
                 prizeLine(prize) +
-                `👥 Rank peserta: ${escMd(rankLabel(ranks, available))}\n` +
+                `👥 Rank peserta: ${escLegacyMd(rankLabel(ranks, available))}\n` +
                 `🙋 Peserta memenuhi syarat saat ini: ${pool.length} orang\n` +
                 `🏆 Jumlah pemenang: *${winnerCount} orang*\n` +
                 `⏰ Diundi pada: *${formatDate(date)}*\n\n` +

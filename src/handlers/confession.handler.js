@@ -4,7 +4,7 @@
  */
 import { Database } from '../commands/database.js'; // This seems old, let's use Repos
 import * as ConfessionRepo from '../repositories/confession.repo.js';
-import { formatConfessionMessage, renderMsg } from '../utils/formatters.js';
+import { formatConfessionMessage, renderMsg, formatDate } from '../utils/formatters.js';
 import * as LeaderboardRepo from '../repositories/leaderboard.repo.js';
 import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
@@ -207,7 +207,7 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
           const msg = renderMsg(rlCfg.msgHit, {
             count: slot.count,
             hours: rlCfg.windowHours,
-            next_time: new Date(nextTime.getTime() + rlCfg.windowMs).toLocaleString('id-ID'),
+            next_time: formatDate(new Date(nextTime.getTime() + rlCfg.windowMs)), // WIB, bukan zona waktu server
           });
           await pendingNotice;
           return ctx.reply(msg, { parse_mode: 'Markdown' });

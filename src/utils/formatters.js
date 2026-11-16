@@ -19,26 +19,28 @@ export function formatConfessionMessage(text, user) {
   const genderEmoji = getGenderEmoji(user.gender);
   const rankEmoji = getRankEmoji(user.rank);
 
+  // Pesan ini dikirim dengan parse_mode 'Markdown' (gaya lama): teks di luar entitas memakai escLegacyMd,
+  // teks di dalam *tebal* memakai inBoldLegacyMd (lihat catatan di kedua fungsi itu).
   const displayUsername = user.hide_username || !user.username
     ? '*xxxxx*'
-    : `@${escMd(user.username)}`;
+    : `@${escLegacyMd(user.username)}`;
 
   const displayGender = user.hide_gender
     ? '*xxxxx*'
-    : `*${user.gender || 'Unknown'}*`;
+    : `*${inBoldLegacyMd(user.gender || 'Unknown')}*`;
 
   const displayOrigin = user.hide_origin
     ? '*xxxxx*'
-    : `*${user.origin || 'Unknown'}*`;
+    : `*${inBoldLegacyMd(user.origin || 'Unknown')}*`;
 
   const safeRank = user.rank || 'member';
 
   return `💭 *ANONYMOUS CONFESSION*\n\n` +
-    `${escMd(text)}\n\n` +
+    `${escLegacyMd(text)}\n\n` +
     `━━━━━━━━━━━━━━━━━━━\n` +
     `👤 By: ${displayUsername}\n` +
     `${genderEmoji} Gender: ${displayGender}\n` +
-    `${rankEmoji} Rank: *${safeRank}*\n` +
+    `${rankEmoji} Rank: *${inBoldLegacyMd(safeRank)}*\n` +
     `📍 Origin: ${displayOrigin}`;
 }
 
@@ -135,14 +137,12 @@ export function formatMySqlDateTime(date) {
   return date.toISOString().slice(0, 19).replace('T', ' ');
 }
 
-// ─── Markdown helpers (dari daget.js) ───────────────────────────────────────
-
-/** Escape karakter Markdown Telegram v2 (kurang agresif) */
-export function escMd(text) {
-  if (!text) return '';
-  return String(text)
-    .replace(/([_*[\]()~`>#+=|{}.!-])/g, '\\$1');
-}
+// ─── Markdown helpers ───────────────────────────────────────────────────────
+// Semua pesan bot memakai parse_mode 'Markdown' (gaya lama), kecuali Show Me (MarkdownV2, escape sendiri).
+// Aturan Telegram untuk gaya lama:
+//   - di LUAR entitas, backslash hanya meng-escape _ * ` [ ; backslash di depan karakter lain TAMPIL apa adanya
+//     (jadi escape gaya MarkdownV2 seperti "\." atau "\!" muncul sebagai backslash di pesan)
+//   - di DALAM entitas (mis. *tebal*) tidak ada escape sama sekali: isi disalin sampai karakter penutup
 
 /** Label rank untuk ditampilkan */
 export function ranksLabel(ranks) {
@@ -150,9 +150,20 @@ export function ranksLabel(ranks) {
 }
 
 /**
- * Escape untuk parse_mode 'Markdown' (legacy): hanya _ * ` [ yang perlu di-escape.
- * (escMd di atas bergaya MarkdownV2.)
+ * Escape teks yang diletakkan di LUAR entitas pada parse_mode 'Markdown' (gaya lama):
+ * hanya _ * ` [ yang perlu di-escape.
  */
 export function escLegacyMd(text) {
   return String(text ?? '').replace(/([_*`[])/g, '\\$1');
+}
+
+/**
+ * Siapkan teks yang diletakkan DI DALAM *tebal* pada parse_mode 'Markdown' (gaya lama), mis.
+ * `*${inBoldLegacyMd(judul)}*` atau `*Daget "${inBoldLegacyMd(judul)}" Dibatalkan*`.
+ * Di dalam entitas hanya `*` yang merusak (menutup tebal terlalu cepat); _ ` [ aman dan TIDAK boleh
+ * di-escape. Tiap `*` ditulis dengan menutup tebal, `\*`, lalu membuka tebal lagi: cara resmi Telegram
+ * (`*2*\**2=4*` menampilkan "2*2=4").
+ */
+export function inBoldLegacyMd(text) {
+  return String(text ?? '').replace(/\*/g, '*\\**');
 }

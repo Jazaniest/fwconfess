@@ -3,6 +3,7 @@
  * Dipasang di bot.use() pada bot.js.
  */
 import { getActiveBan } from '../repositories/ban.repo.js';
+import { formatDate } from '../utils/formatters.js';
 
 /**
  * Buat middleware ban check.
@@ -37,7 +38,7 @@ export default function createBanMiddleware() {
       const isPermanent = activeBan.ban_type === 'permanent';
       const expText = isPermanent
         ? 'permanen'
-        : `sampai ${new Date(activeBan.expires_at).toLocaleString('id-ID')}`;
+        : `sampai ${formatDate(activeBan.expires_at)}`; // WIB, bukan zona waktu server
 
       const banMsg =
         `🚫 *Akses Ditolak*\n\n` +

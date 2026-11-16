@@ -1,7 +1,7 @@
 import { Markup } from 'telegraf';
 import { Database } from '../../commands/database.js';
 import * as ShowMeRepo from '../../repositories/showme.repo.js';
-import { getGenderEmoji, getRankEmoji } from '../../utils/formatters.js';
+import { getGenderEmoji, getRankEmoji, formatDate } from '../../utils/formatters.js';
 
 /**
  * Handler untuk fitur Show Me.
@@ -133,7 +133,7 @@ export default function showMeHandler(bot, chatManager) {
       if (recentCount >= rlCfg.maxCount) {
         const oldest      = await Database.getOldestActionTime(requesterId, 'showme', rlCfg.windowMs);
         const nextAllowed = new Date(oldest.getTime() + rlCfg.windowMs);
-        const nextTimeStr = escapeMarkdownV2(nextAllowed.toLocaleString('id-ID'));
+        const nextTimeStr = escapeMarkdownV2(formatDate(nextAllowed)); // WIB, bukan zona waktu server
         return ctx.telegram.sendMessage(
           requesterId,
           `⏰ *Kamu sudah melakukan Show Me ${rlCfg.maxCount}x dalam ${rlCfg.windowHours} jam terakhir\\.*\n\nCoba lagi setelah: ${nextTimeStr}`,

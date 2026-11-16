@@ -13,6 +13,7 @@ import confessCommand from '../../src/commands/confess.js';
 import createBanMiddleware from '../../src/middleware/ban.js';
 import * as BanRepo from '../../src/repositories/ban.repo.js';
 import { createTestBot, sendUpdate, deferred } from '../helpers/bot.js';
+import { renderLegacyMarkdown } from '../helpers/telegram-markdown.js';
 import { callbackQuery, textMessage, command } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -318,13 +319,25 @@ describe('fitur kirim menfess', () => {
       expect(channelMsgs(bot)[0].payload.text).toContain('😀🔥');
     });
 
-    it('[KARAKTERISASI] karakter Markdown: DB menyimpan mentah, pesan channel di-escape gaya MarkdownV2 tapi dikirim parse_mode Markdown', async () => {
+    it('karakter Markdown di isi menfess: DB menyimpan mentah; di channel hanya _ * ` [ yang di-escape (parse_mode Markdown gaya lama)', async () => {
+      const raw = 'Halo. *tebal* _miring_ [x](y) - oke!';
       const bot = buildBot();
-      await sendConfession(bot, 'Halo. *tebal* _miring_ [x](y)');
-      expect((await confessions())[0].message_text).toBe('Halo. *tebal* _miring_ [x](y)');
-      const text = channelMsgs(bot)[0].payload.text;
-      expect(text).toContain('Halo\\. \\*tebal\\* \\_miring\\_ \\[x\\]\\(y\\)');
-      expect(channelMsgs(bot)[0].payload.parse_mode).toBe('Markdown');
+      await sendConfession(bot, raw);
+      expect((await confessions())[0].message_text).toBe(raw);
+      const { text, parse_mode } = channelMsgs(bot)[0].payload;
+      expect(parse_mode).toBe('Markdown');
+      // tanda baca biasa (. ! - ( )) TIDAK diberi backslash: di gaya lama backslash itu tampil apa adanya
+      expect(text).toContain('Halo. \\*tebal\\* \\_miring\\_ \\[x](y) - oke!');
+      expect(renderLegacyMarkdown(text)).toContain(raw); // tampil ke pembaca persis seperti yang diketik
+    });
+
+    it('origin berisi "*": pesan channel tetap bisa di-parse dan origin tampil utuh', async () => {
+      await db.query("UPDATE users SET origin = 'Kota *Baru*' WHERE telegram_id = ?", [U]);
+      const bot = buildBot();
+      await sendConfession(bot, 'halo');
+      const shown = renderLegacyMarkdown(channelMsgs(bot)[0].payload.text); // melempar bila entitas tidak tertutup
+      expect(shown).toContain('Origin: Kota *Baru*');
+      expect((await confessions())[0].status).toBe('published');
     });
 
     it('tepat 3 hashtag diterima', async () => {
@@ -385,6 +398,8 @@ describe('fitur kirim menfess', () => {
 
       expect(replies(bot).at(-1)).toContain('1x dalam 8 jam');
       expect(replies(bot).at(-1)).toContain('Coba lagi setelah');
+      // waktu ke user selalu WIB, tidak mengikuti zona waktu server (server UTC meleset 7 jam)
+      expect(replies(bot).at(-1)).toMatch(/\d{2} \S+ \d{4} pukul \d{2}\.\d{2} WIB/);
       expect(await confessions()).toHaveLength(0);
       expect(channelMsgs(bot)).toHaveLength(0);
       expect(await rateRows()).toHaveLength(1); // tidak bertambah
@@ -542,6 +557,7 @@ describe('fitur kirim menfess', () => {
       const bot = buildBot();
       await press(bot);
       expect(replies(bot)[0]).toContain('sampai');
+      expect(replies(bot)[0]).toMatch(/sampai \d{2} \S+ \d{4} pukul \d{2}\.\d{2} WIB/);
       expect(await confessions()).toHaveLength(0);
     });
 

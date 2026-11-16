@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 import dagetCommand, { parseDrawTime } from '../../src/handlers/daget.js';
 import { dbCreateDaget, dbGetDagetById, dbDrawDaget } from '../../src/repositories/daget.repo.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { renderLegacyMarkdown } from '../helpers/telegram-markdown.js';
 import { command, textMessage, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -146,7 +147,9 @@ describe('fitur daget', () => {
       await sendUpdate(bot, command('daget'));
       const t = lastTo(bot, CREATOR).text;
       expect(t).toMatch(/Daget Aktif \(1\)/);
-      expect(t).toContain('Pulsa\\_50rb');
+      // judul ada di dalam *tebal*: "_" aman di sana dan tidak boleh diberi backslash (akan tampil apa adanya)
+      expect(renderLegacyMarkdown(t)).toContain('1. Pulsa_50rb');
+      expect(t).not.toContain('\\');
       expect(t).toMatch(/Pemenang: 3 orang/);
       expect(t).toMatch(/WIB/);
       expect(t).not.toContain('Sudah Selesai');
@@ -524,15 +527,31 @@ describe('fitur daget', () => {
       expect(await winnersOf(id)).toHaveLength(1);
     });
 
-    it('judul & username berisi "_" di-escape pada pengumuman', async () => {
+    it('judul & username berisi "_" tampil utuh pada pengumuman', async () => {
       await seedUser({ telegram_id: 300, username: 'nama_user', rank: 'vip' });
       const id = await insertDaget({ title: 'Hadiah_Besar', winners: 1 });
       const bot = buildBot();
       await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
       await vi.waitFor(() => expect(toChat(bot, CHANNEL)).toHaveLength(1));
       const t = toChat(bot, CHANNEL)[0].payload.text;
-      expect(t).toContain('Hadiah\\_Besar');
-      expect(t).toContain('@nama\\_user');
+      expect(t).toContain('*Hadiah_Besar*'); // di dalam tebal: tanpa backslash
+      expect(t).toContain('@nama\\_user'); // di luar entitas: di-escape
+      const shown = renderLegacyMarkdown(t);
+      expect(shown).toContain('Hadiah_Besar');
+      expect(shown).toContain('@nama_user');
+    });
+
+    it('judul berisi "*" dan tanda baca: pengumuman & DM pemenang bisa di-parse, judul tampil utuh', async () => {
+      const title = 'Give-away 2*2=4! (spesial).';
+      await seedUser({ telegram_id: 300, username: 'v0', rank: 'vip' });
+      const id = await insertDaget({ title, winners: 1 });
+      const bot = buildBot();
+      await vi.waitFor(async () => expect(await statusOf(id)).toBe('drawn'));
+      await vi.waitFor(() => expect(toChat(bot, CHANNEL)).toHaveLength(1));
+      await vi.waitFor(() => expect(toChat(bot, 300)).toHaveLength(1));
+      // renderLegacyMarkdown melempar bila ada entitas yang tidak tertutup (Telegram menolak pesan seperti itu)
+      expect(renderLegacyMarkdown(toChat(bot, CHANNEL)[0].payload.text)).toContain(title);
+      expect(renderLegacyMarkdown(toChat(bot, 300)[0].payload.text)).toContain(title);
     });
 
     it('user tanpa username: tampil sebagai ID', async () => {
@@ -608,11 +627,12 @@ describe('fitur daget', () => {
       expect(lastTo(bot, CREATOR).text).toMatch(/Langkah 3 dari 5/);
     });
 
-    it('teks hadiah di-escape pada daftar', async () => {
+    it('teks hadiah berisi "_" dan "*" tampil utuh pada daftar', async () => {
       await insertWithPrize('Pulsa_50*rb');
       const bot = buildBot();
       await sendUpdate(bot, command('daget'));
-      expect(lastTo(bot, CREATOR).text).toContain('Pulsa\\_50\\*rb');
+      // hadiah ada di dalam *tebal*: "_" dibiarkan, "*" ditulis dengan menutup-membuka tebal
+      expect(renderLegacyMarkdown(lastTo(bot, CREATOR).text)).toContain('Hadiah: Pulsa_50*rb');
     });
 
     it('daget lama tanpa hadiah (NULL): tidak ada baris hadiah, tidak error', async () => {
@@ -757,11 +777,11 @@ describe('fitur daget', () => {
       expect(lastTo(bot, CREATOR).text).toMatch(/Daget dibatalkan/);
     });
 
-    it('judul di-escape pada pengumuman pembatalan', async () => {
-      const id = await insertWaiting('Pulsa_50rb');
+    it('judul berisi "_" dan "*" tampil utuh pada pengumuman pembatalan', async () => {
+      const id = await insertWaiting('Pulsa_50rb *promo*');
       const bot = buildBot();
       await click(bot, `daget_stopyes_${id}`);
-      expect(toChat(bot, CHANNEL)[0].payload.text).toContain('Pulsa\\_50rb');
+      expect(renderLegacyMarkdown(toChat(bot, CHANNEL)[0].payload.text)).toContain('Daget "Pulsa_50rb *promo*" Dibatalkan');
     });
   });
 });

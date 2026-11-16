@@ -221,6 +221,7 @@ describe('fitur Show Me', () => {
         await askShowMe(bot);
         expect(texts(bot, REQ)[0]).toContain('sudah melakukan Show Me 2x dalam 8 jam terakhir');
         expect(texts(bot, REQ)[0]).toContain('Coba lagi setelah');
+        expect(texts(bot, REQ)[0]).toMatch(/Coba lagi setelah: \d{2} \S+ \d{4} pukul \d{2}\\\.\d{2} WIB/); // WIB, "." di-escape (MarkdownV2)
         expect(ownerNotifs(bot)).toHaveLength(0);
         expect(await actionRows(REQ)).toHaveLength(2);
       });
