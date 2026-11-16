@@ -106,13 +106,14 @@ export default function showMeHandler(bot, chatManager) {
     if (inFlight.has(requesterId)) return ctx.answerCbQuery().catch(() => {});
     inFlight.add(requesterId);
     try {
+      // Cek sesi chat DULU: Telegram hanya menampilkan jawaban pertama sebuah callback,
+      // jadi alert penolakan harus dikirim sebelum jawaban kosong. isUserInChat async: wajib di-await.
+      if (await chatManager.isUserInChat(requesterId)) {
+        return await ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', { show_alert: true });
+      }
       await ctx.answerCbQuery();
 
       const messageId = ctx.match[1];
-
-      if (chatManager.isUserInChat(requesterId)) {
-        return ctx.answerCbQuery('❌ Kamu sedang dalam sesi chat lain. Selesaikan dulu!', true);
-      }
 
       const requesterUser = await Database.getUserById(requesterId);
       if (!requesterUser) {

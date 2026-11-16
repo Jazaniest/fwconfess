@@ -40,7 +40,8 @@ function buildBot({ inChat = [], ownerUsername = 'owner_x', failOwner = null, fa
     },
   });
   bot.sent = sent;
-  const chatManager = { isUserInChat: (id) => inChat.includes(id) };
+  // Async seperti ChatManager.isUserInChat asli: stub sinkron pernah menyembunyikan `await` yang hilang di handler.
+  const chatManager = { isUserInChat: async (id) => inChat.includes(id) };
   bot.showMe = showMeHandler(bot, chatManager);
   return bot;
 }
@@ -160,7 +161,10 @@ describe('fitur Show Me', () => {
       const bot = buildBot({ inChat: [REQ] });
       await askShowMe(bot);
       const answers = bot.callsTo('answerCallbackQuery');
-      expect(answers.at(-1).payload.text).toContain('sedang dalam sesi chat');
+      // Telegram hanya menampilkan jawaban PERTAMA sebuah callback: alert harus jadi satu-satunya jawaban.
+      expect(answers).toHaveLength(1);
+      expect(answers[0].payload.text).toContain('sedang dalam sesi chat');
+      expect(answers[0].payload.show_alert).toBe(true);
       expect(bot.callsTo('sendMessage')).toHaveLength(0);
       expect(await q('SELECT * FROM action_rate_limits')).toHaveLength(0);
     });
