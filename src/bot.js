@@ -12,6 +12,7 @@ import donasiCommand from './handlers/donasi/donasi.js';
 import { maintenanceMode } from './middleware/maintenance.js';
 import createBanMiddleware from './middleware/ban.js';
 import { badgeEnforcer } from './middleware/badge-enforcer.js';
+import { fastCallbackAnswer } from './middleware/fast-callback-answer.js';
 import leaderboardCommand from './commands/leaderboard.js';
 import schedule from 'node-schedule';
 import { runWeeklyReset } from './jobs/weekly-reset.js';
@@ -33,6 +34,8 @@ dotenv.config();
  * supaya bisa dites tanpa token asli, setMyCommands, atau cron.
  */
 export function setupBot(bot, { sessionStore = createTelegrafSessionStore() } = {}) {
+  // Klik tombol: jawaban callback kosong tidak ditunggu (hemat satu round-trip Telegram per klik).
+  bot.use(fastCallbackAnswer());
   // Sesi disimpan di MySQL (tabel bot_sessions): alur teks setengah jalan bertahan saat restart.
   bot.use(session({ store: sessionStore, defaultSession: () => ({}) }));
   bot.use(flowGuard()); // alur teks kedaluwarsa 10 menit; perintah "/..." membatalkan alur yang tertinggal
