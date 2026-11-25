@@ -1,7 +1,7 @@
 // Escape untuk parse_mode 'Markdown' (gaya lama Telegram) pada pesan menfess.
 // Fungsi murni, tanpa DB. Tampilan diperiksa lewat tiruan parser di tests/helpers/telegram-markdown.js.
 import { describe, it, expect } from 'vitest';
-import { escLegacyMd, inBoldLegacyMd, formatConfessionMessage, formatDate } from '../../src/utils/formatters.js';
+import { escLegacyMd, inBoldLegacyMd, inItalicLegacyMd, formatConfessionMessage, formatDate } from '../../src/utils/formatters.js';
 import { renderLegacyMarkdown } from '../helpers/telegram-markdown.js';
 
 const USER = { username: 'alice', gender: 'perempuan', origin: 'Bandung', rank: 'member' };
@@ -62,6 +62,27 @@ describe('inBoldLegacyMd (teks di dalam *tebal*)', () => {
 
   it('null/undefined menjadi string kosong', () => {
     expect(inBoldLegacyMd(null)).toBe('');
+  });
+});
+
+describe('inItalicLegacyMd (teks di dalam _miring_)', () => {
+  it('teks tanpa garis bawah tidak diubah (* ` [ aman di dalam miring)', () => {
+    expect(inItalicLegacyMd('*banyak* [ya] `x`')).toBe('*banyak* [ya] `x`');
+  });
+
+  it('garis bawah ditulis dengan menutup miring, \\_, lalu membuka lagi (cara resmi Telegram)', () => {
+    expect(`_${inItalicLegacyMd('snake_case')}_`).toBe('_snake_\\__case_');
+  });
+
+  it.each([['terima_kasih'], ['_awal'], ['akhir_'], ['a__b'], ['_'], ['a*b [c] `d` e.f!'], ['']])(
+    'di dalam miring, %j tampil persis seperti aslinya',
+    (raw) => {
+      expect(renderLegacyMarkdown(`_"${inItalicLegacyMd(raw)}"_`)).toBe(`"${raw}"`);
+    }
+  );
+
+  it('null/undefined menjadi string kosong', () => {
+    expect(inItalicLegacyMd(undefined)).toBe('');
   });
 });
 

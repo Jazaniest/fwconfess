@@ -6,9 +6,10 @@ import { Database } from '../../commands/database.js';
 import * as UserRepo from '../../repositories/user.repo.js';
 import * as BanRepo from '../../repositories/ban.repo.js';
 import { isAdmin } from '../../middleware/admin-auth.js';
-import { escLegacyMd, formatDate } from '../../utils/formatters.js';
+import { escLegacyMd, inBoldLegacyMd, formatDate } from '../../utils/formatters.js';
 
-const esc = escLegacyMd;
+const esc = escLegacyMd; // teks di luar entitas
+const inBold = inBoldLegacyMd; // teks di dalam *tebal*
 const unameOf = (u) => (u.username ? `@${esc(u.username)}` : '_no username_');
 
 export async function handleAdminUsers(ctx) {
@@ -53,7 +54,7 @@ export async function handleAdminListUsers(ctx, offset) {
     const uname = unameOf(u);
     const status = u.is_active ? '✅' : '🚫';
     text += `${status} \`${u.telegram_id}\` ${uname}\n`;
-    text += `   Rank: *${esc(u.rank)}* | Gender: ${esc(u.gender || '-')} | Menfess: ${u.total_confessions}\n`;
+    text += `   Rank: *${inBold(u.rank)}* | Gender: ${esc(u.gender || '-')} | Menfess: ${u.total_confessions}\n`;
     text += `   Daftar: ${new Date(u.registered_at).toLocaleDateString('id-ID')}\n\n`;
   });
 
@@ -97,7 +98,7 @@ export async function handleAdminUserDetail(ctx, targetId, backSource, backOffse
     `👤 *Detail User*\n\n` +
     `🆔 Telegram ID: \`${user.telegram_id}\`\n` +
     `👤 Username: ${user.username ? '@' + esc(user.username) : '_tidak ada_'}\n` +
-    `📊 Rank: *${esc(user.rank || 'member')}*${user.is_cofounder ? ' ⭐ co-founder' : ''}\n` +
+    `📊 Rank: *${inBold(user.rank || 'member')}*${user.is_cofounder ? ' ⭐ co-founder' : ''}\n` +
     `⚧ Gender: ${esc(user.gender || '-')}\n` +
     `📍 Asal: ${esc(user.origin || '-')}\n` +
     `📅 Daftar: ${formatDate(user.registered_at)}\n\n` +
@@ -236,7 +237,7 @@ export async function showSearchResults(ctx, adminInputState, query, offset = 0)
   };
 
   if (page.length === 0) {
-    const emptyText = `🔍 *Hasil Pencarian: "${esc(query)}"*\n\nTidak ada user ditemukan.`;
+    const emptyText = `🔍 *Hasil Pencarian: "${inBold(query)}"*\n\nTidak ada user ditemukan.`;
     if (ctx.callbackQuery) {
       return ctx.editMessageText(emptyText, { parse_mode: 'Markdown', reply_markup: emptyMarkup });
     } else {
@@ -244,11 +245,11 @@ export async function showSearchResults(ctx, adminInputState, query, offset = 0)
     }
   }
 
-  let text = `🔍 *Hasil: "${esc(query)}"* (${total} user)\n\n`;
+  let text = `🔍 *Hasil: "${inBold(query)}"* (${total} user)\n\n`;
   page.forEach((u) => {
     const uname = unameOf(u);
     const status = u.is_active ? '✅' : '🚫';
-    text += `${status} \`${u.telegram_id}\` ${uname} — *${esc(u.rank)}*\n`;
+    text += `${status} \`${u.telegram_id}\` ${uname} — *${inBold(u.rank)}*\n`;
   });
 
   const detailButtons = page.map(u => ([{
@@ -291,7 +292,7 @@ export async function handleAdminBannedUsers(ctx, offset) {
     text += 'Tidak ada user yang di-ban.';
   } else {
     page.forEach(u => {
-      text += `\`${u.telegram_id}\` ${unameOf(u)} — *${esc(u.rank)}*\n`;
+      text += `\`${u.telegram_id}\` ${unameOf(u)} — *${inBold(u.rank)}*\n`;
     });
   }
 

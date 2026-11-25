@@ -167,3 +167,12 @@ export function escLegacyMd(text) {
 export function inBoldLegacyMd(text) {
   return String(text ?? '').replace(/\*/g, '*\\**');
 }
+
+/**
+ * Siapkan teks yang diletakkan DI DALAM _miring_ pada parse_mode 'Markdown' (gaya lama), mis.
+ * `_"${inItalicLegacyMd(pesan)}"_`. Sama seperti inBoldLegacyMd, tetapi yang merusak di sini `_`:
+ * tiap `_` ditulis dengan menutup miring, `\_`, lalu membuka miring lagi (`_snake_\__case_`).
+ */
+export function inItalicLegacyMd(text) {
+  return String(text ?? '').replace(/_/g, '_\\__');
+}

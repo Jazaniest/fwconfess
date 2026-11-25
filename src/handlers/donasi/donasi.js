@@ -1,6 +1,6 @@
 import { Markup } from 'telegraf';
 import { Database } from '../../commands/database.js';
-import { formatRupiah, escLegacyMd } from '../../utils/formatters.js';
+import { formatRupiah, escLegacyMd, inBoldLegacyMd, inItalicLegacyMd } from '../../utils/formatters.js';
 
 /** Tautan donasi Trakteer + step=2; null bila TRAKTEER_URL kosong/tidak valid (Telegram menolak tombol URL rusak). */
 export function buildDonationUrl(trakteerUrl) {
@@ -31,7 +31,7 @@ export default function donasiCommand(bot, trakteerUrl = 'https://trakteer.id/jz
         if (topDonators.length > 0) {
             text += `🏆 *Top Donator:*\n`;
             topDonators.forEach((d, i) => {
-                text += `${i + 1}. *${escLegacyMd(d.supporter_name)}* — ${formatRupiah(d.total)} (${d.donation_count}x)\n`;
+                text += `${i + 1}. *${inBoldLegacyMd(d.supporter_name)}* — ${formatRupiah(d.total)} (${d.donation_count}x)\n`;
             });
             text += '\n';
         }
@@ -44,8 +44,8 @@ export default function donasiCommand(bot, trakteerUrl = 'https://trakteer.id/jz
         if (recent.length > 0) {
             text += `🕐 *Donasi Terbaru:*\n`;
             recent.forEach(d => {
-                const msg = d.supporter_message ? ` _"${escLegacyMd(d.supporter_message)}"_` : '';
-                text += `• *${escLegacyMd(d.supporter_name)}* — ${d.quantity}x ${escLegacyMd(d.unit)} (${formatRupiah(d.total_amount)})${msg}\n`;
+                const msg = d.supporter_message ? ` _"${inItalicLegacyMd(d.supporter_message)}"_` : '';
+                text += `• *${inBoldLegacyMd(d.supporter_name)}* — ${d.quantity}x ${escLegacyMd(d.unit)} (${formatRupiah(d.total_amount)})${msg}\n`;
             });
             text += '\n';
         }

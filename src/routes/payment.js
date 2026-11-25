@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { db } from '../services/db.js';
 import { Database } from '../commands/database.js';
-import { formatRupiah, escLegacyMd } from '../utils/formatters.js';
+import { formatRupiah, inBoldLegacyMd, inItalicLegacyMd } from '../utils/formatters.js';
 import * as LeaderboardRepo from '../repositories/leaderboard.repo.js';
 import * as EconomyRepo from '../repositories/economy.repo.js';
 import * as UserRepo from '../repositories/user.repo.js';
@@ -280,10 +280,10 @@ async function handleDonation(bot, payload) {
     // Nama/pesan donatur di-escape: karakter Markdown membuat Telegram menolak notifikasi.
     const notifText =
         `❤️ *Donasi Masuk!*\n\n` +
-        `👤 Dari: *${escLegacyMd(donation.supporter_name)}*\n` +
-        `☕ Unit: *${donation.quantity}x ${escLegacyMd(donation.unit)}*\n` +
+        `👤 Dari: *${inBoldLegacyMd(donation.supporter_name)}*\n` +
+        `☕ Unit: *${donation.quantity}x ${inBoldLegacyMd(donation.unit)}*\n` +
         `💰 Nominal: *${formatRupiah(donation.total_amount)}*` +
-        (donation.supporter_message ? `\n💬 _"${escLegacyMd(donation.supporter_message)}"_` : '');
+        (donation.supporter_message ? `\n💬 _"${inItalicLegacyMd(donation.supporter_message)}"_` : '');
 
     // Pengiriman terpisah: gagal ke channel tidak boleh membuat admin tidak diberi tahu (dan sebaliknya).
     const targets = [[channelId, notifText]];

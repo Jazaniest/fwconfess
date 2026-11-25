@@ -8,6 +8,7 @@ import donasiCommand, { buildDonationUrl } from '../../src/handlers/donasi/donas
 import { createPaymentRouter } from '../../src/routes/payment.js';
 import { Database } from '../../src/commands/database.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { renderLegacyMarkdown } from '../helpers/telegram-markdown.js';
 import { command, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db } from '../helpers/db.js';
 
@@ -155,14 +156,16 @@ describe('fitur donasi', () => {
       expect(recent.indexOf('D7')).toBeLessThan(recent.indexOf('D6'));
     });
 
-    it('nama, unit, dan pesan donatur berisi karakter Markdown di-escape', async () => {
+    it('nama, unit, dan pesan donatur berisi karakter Markdown tampil persis seperti aslinya', async () => {
       await addDonation('Si_Raja*', 20000, { message: 'terima_kasih *banyak* [ya]', unit: 'Ko_pi' });
       const bot = buildBot();
       await sendUpdate(bot, command('donasi'));
-      const t = lastSent(bot).text;
-      expect(t).toContain('*Si\\_Raja\\**');
-      expect(t).toContain('terima\\_kasih \\*banyak\\* \\[ya]');
-      expect(t).toContain('Ko\\_pi');
+      // nama ada di dalam *tebal* dan pesan di dalam _miring_: di sana backslash tampil apa adanya
+      const shown = renderLegacyMarkdown(lastSent(bot).text); // melempar bila entitas tidak tertutup
+      expect(shown).toContain('1. Si_Raja* — ');
+      expect(shown).toContain('• Si_Raja* — 1x Ko_pi');
+      expect(shown).toContain('"terima_kasih *banyak* [ya]"');
+      expect(shown).not.toContain('\\');
       expect(bot.errors).toHaveLength(0);
     });
 
@@ -296,13 +299,16 @@ describe('fitur donasi', () => {
       expect(rows[1].unit).toHaveLength(50);
     });
 
-    it('nama & pesan berisi karakter Markdown di-escape pada notifikasi', async () => {
+    it('nama, unit & pesan berisi karakter Markdown tampil persis seperti aslinya pada notifikasi', async () => {
       const { app, bot } = makeApp();
       await post(app, payload({ supporter_name: 'Si_Raja*', supporter_message: 'terima_kasih *banyak*', unit: 'Ko_pi' }));
-      const t = to(bot, CHANNEL)[0].payload.text;
-      expect(t).toContain('Si\\_Raja\\*');
-      expect(t).toContain('terima\\_kasih \\*banyak\\*');
-      expect(t).toContain('Ko\\_pi');
+      for (const id of [CHANNEL, ADMIN]) {
+        const shown = renderLegacyMarkdown(to(bot, id)[0].payload.text); // melempar bila entitas tidak tertutup
+        expect(shown).toContain('Dari: Si_Raja*\n');
+        expect(shown).toContain('Unit: 2x Ko_pi\n');
+        expect(shown).toContain('"terima_kasih *banyak*"');
+        expect(shown).not.toContain('\\');
+      }
     });
 
     it('gagal kirim ke channel: admin tetap diberi tahu (dan sebaliknya); respons 200', async () => {

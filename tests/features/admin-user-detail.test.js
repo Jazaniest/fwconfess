@@ -6,6 +6,7 @@ import * as UserRepo from '../../src/repositories/user.repo.js';
 import * as BanRepo from '../../src/repositories/ban.repo.js';
 import * as EconomyRepo from '../../src/repositories/economy.repo.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { renderLegacyMarkdown } from '../helpers/telegram-markdown.js';
 import { textMessage, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -270,11 +271,18 @@ describe('panel admin: kelola user', () => {
       expect(lastSent(bot).text).toContain('`8003`');
     });
 
-    it('tidak ditemukan: pesan + tombol cari lagi; kueri di-escape', async () => {
+    it('tidak ditemukan: pesan + tombol cari lagi; kueri tampil persis seperti yang diketik', async () => {
       const bot = buildBot();
       await search(bot, 'x_y*z');
-      expect(lastSent(bot).text).toContain('"x\\_y\\*z"');
+      // kueri ada di dalam *tebal*: di sana backslash tampil apa adanya
+      expect(renderLegacyMarkdown(lastSent(bot).text)).toContain('Hasil Pencarian: "x_y*z"');
       expect(datas(lastSent(bot))).toEqual(['admin_search_user', 'admin_users']);
+    });
+
+    it('ada hasil: kueri berisi _ di judul tampil persis seperti yang diketik', async () => {
+      const bot = buildBot();
+      await search(bot, 'a_c');
+      expect(renderLegacyMarkdown(lastSent(bot).text)).toContain('Hasil: "a_c" (1 user)');
     });
 
     it('paginasi hasil: 12 hasil -> halaman 1 (10) lalu halaman 2 (2) lewat tombol', async () => {

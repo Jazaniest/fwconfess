@@ -5,7 +5,7 @@ import { Markup } from 'telegraf';
 import * as UserRepo from '../repositories/user.repo.js';
 import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
-import { escLegacyMd as mdEscape } from '../utils/formatters.js';
+import { escLegacyMd as mdEscape, inBoldLegacyMd } from '../utils/formatters.js';
 
 import { isEditingOrigin, setEditingOrigin, clearOriginEdit, startFlow } from '../utils/flow-state.js';
 
@@ -61,7 +61,7 @@ export async function showProfile(ctx, isEdit = false) {
     `🎯 Status: ${memberStatus}\n` +
     `📍 Origin: ${mdEscape(userProfile.origin) || 'Tidak diisi'}\n` +
     `👥 Gender: ${mdEscape(userProfile.gender) || 'Tidak diisi'}\n` +
-    `🏆 Rank: *${mdEscape(userProfile.rank || 'Member')}*` +
+    `🏆 Rank: *${inBoldLegacyMd(userProfile.rank || 'Member')}*` +
     achievementText +
     `\n\n📈 *Limit Harian:*\n` +
     `• Menfess: *${userProfile.max_count ?? 'N/A'}x*\n` +
