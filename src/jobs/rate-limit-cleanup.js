@@ -8,6 +8,7 @@
  */
 import { configService } from '../services/config.service.js';
 import { cleanupOldRateLimits } from '../repositories/confession.repo.js';
+import { logger } from '../services/logger.js';
 
 export const RATE_LIMIT_RETENTION_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,10 +29,10 @@ export async function runRateLimitCleanup() {
   try {
     const retentionMs = rateLimitRetentionMs(configService.get('confession_window_hours', '8'));
     const deleted = await cleanupOldRateLimits(retentionMs);
-    if (deleted > 0) console.log(`🧹 Membersihkan ${deleted} baris action_rate_limits yang lebih tua dari ${Math.round(retentionMs / DAY_MS)} hari.`);
+    if (deleted > 0) logger.info(`🧹 Membersihkan ${deleted} baris action_rate_limits yang lebih tua dari ${Math.round(retentionMs / DAY_MS)} hari.`, { source: 'job' });
     return deleted;
   } catch (err) {
-    console.error('❌ Gagal membersihkan action_rate_limits:', err.message);
+    logger.error('❌ Gagal membersihkan action_rate_limits', { source: 'job', err });
     return 0;
   }
 }

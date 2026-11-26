@@ -41,7 +41,8 @@ describe('panel admin web: navigasi', () => {
     expect(res.status).toBe(200);
     const links = hrefs(res.text);
     expect(links.length).toBeGreaterThanOrEqual(6);
-    for (const gone of ['/admin/broadcast', '/admin/blacklist', '/admin/logs']) expect(links).not.toContain(gone);
+    for (const gone of ['/admin/broadcast', '/admin/blacklist']) expect(links).not.toContain(gone);
+    expect(links).toContain('/admin/logs'); // log aktivitas (app_logs)
   });
 
   it('setiap tautan /admin/... di dashboard menghasilkan halaman (bukan 404)', async () => {

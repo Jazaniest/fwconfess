@@ -7,6 +7,8 @@ import { createApp } from './src/app.js';
 import { db } from './src/services/db.js';
 import { createGracefulShutdown } from './src/utils/shutdown.js';
 import { assertEnv } from './src/config/env.js';
+import { logger, flushLogs } from './src/services/logger.js';
+import { installLogging } from './src/services/logging-setup.js';
 
 dotenv.config();
 
@@ -45,14 +47,15 @@ export async function main({ listen = process.env.NODE_ENV !== 'test', env = pro
       // main() dianggap sukses padahal server tidak berjalan.
       server = app.listen(port, (err) => (err ? reject(err) : resolve()));
     });
-    console.log(`🌐 Server running on port ${port}`);
+    logger.info(`🌐 Server running on port ${port}`, { source: 'app', port: Number(port), mode: webhookMode ? 'webhook' : 'polling' });
 
     if (webhookMode) {
-      console.log(`🤖 Bot running in WEBHOOK mode. Endpoint: ${telegramWebhookPath}`);
+      logger.info('🤖 Bot running in WEBHOOK mode.', { source: 'app' }); // path webhook memuat secret: tidak dicetak
     } else {
       // launch() baru selesai saat bot berhenti; onLaunch dipanggil begitu polling mulai.
-      bot.launch(() => console.log('🤖 Bot running in POLLING mode.')).catch((err) => {
-        console.error('❌ Polling error:', err);
+      bot.launch(() => logger.info('🤖 Bot running in POLLING mode.', { source: 'app' })).catch(async (err) => {
+        logger.fatal('Polling berhenti', { source: 'process', err });
+        await flushLogs(2000);
         process.exit(1);
       });
     }
@@ -64,16 +67,31 @@ export async function main({ listen = process.env.NODE_ENV !== 'test', env = pro
 const gracefulShutdown = createGracefulShutdown({
   getServer: () => server,
   getBot: () => bot,
+  flushLogs: () => flushLogs(2000),
   closeDb: () => db.end(),
 });
 
 // Hanya saat dijalankan langsung (`node server.js` / `npm start`), bukan saat di-import.
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (isDirectRun) {
-  main().catch((err) => {
-    console.error('Gagal memulai server:', err);
-    process.exit(1);
+  (async () => {
+    // Log aktivitas dipasang sebelum start (kegagalan start ikut tersimpan); peringatan Telegram setelah bot ada.
+    const logging = await installLogging();
+    try {
+      const started = await main();
+      logging.attachBot(started.bot);
+    } catch (err) {
+      logger.fatal('Gagal memulai server', { source: 'process', err });
+      await flushLogs(2000);
+      process.exit(1);
+    }
+  })();
+  process.on('SIGINT', () => {
+    logger.info('SIGINT diterima, menutup server', { source: 'app' });
+    gracefulShutdown('SIGINT');
   });
-  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGTERM', () => {
+    logger.info('SIGTERM diterima, menutup server', { source: 'app' });
+    gracefulShutdown('SIGTERM');
+  });
 }

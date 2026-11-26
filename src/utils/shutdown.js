@@ -7,10 +7,11 @@
  * @param {() => ({close: Function, closeAllConnections?: Function}|undefined)} deps.getServer
  * @param {() => ({stop: Function}|undefined)} deps.getBot
  * @param {() => Promise<void>} [deps.closeDb]
+ * @param {() => Promise<void>} [deps.flushLogs]  simpan antrean log (dijalankan sebelum closeDb)
  * @param {(code: number) => void} [deps.exit]
  * @param {number} [deps.timeoutMs]
  */
-export function createGracefulShutdown({ getServer, getBot, closeDb, exit = (c) => process.exit(c), timeoutMs = 10_000 }) {
+export function createGracefulShutdown({ getServer, getBot, closeDb, flushLogs, exit = (c) => process.exit(c), timeoutMs = 10_000 }) {
   let shuttingDown = false;
 
   return async function gracefulShutdown(signal) {
@@ -63,6 +64,8 @@ export function createGracefulShutdown({ getServer, getBot, closeDb, exit = (c) 
       }));
     }
 
+    // Log yang masih di antrean disimpan selagi pool DB masih terbuka.
+    if (flushLogs) await step('menyimpan log', flushLogs);
     if (closeDb) await step('menutup koneksi database', closeDb);
 
     clearTimeout(timer);

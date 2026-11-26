@@ -15,6 +15,7 @@ import { createPaymentRouter } from './routes/payment.js';
 import { createAdWebhookRouter } from './routes/adWebhook.js';
 import adminRouter from './routes/admin.js';
 import { createWebSessionStore } from './services/session-store.js';
+import { logger } from './services/logger.js';
 
 const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 
@@ -106,13 +107,25 @@ export function createApp({ bot, telegramWebhook, telegramWebhookPath, env = pro
   // --- Routes Aplikasi ---
   app.use('/admin', adminRouter);
 
-  // eslint-disable-next-line no-unused-vars
-  app.use((err, req, res, next) => {
-    if (err.code === 'EBADCSRFTOKEN') return res.status(403).send('Form tampered with');
-    if (err.status === 403) return res.status(403).send('Forbidden');
-    console.error('❌ Error tak tertangani:', err);
-    return res.status(500).send('Internal Server Error');
-  });
+  app.use(httpErrorHandler);
 
   return app;
+}
+
+/** Error handler Express terakhir. 403 (CSRF/CORS) bukan error aplikasi: tidak dicatat. */
+// eslint-disable-next-line no-unused-vars
+export function httpErrorHandler(err, req, res, next) {
+  if (err?.code === 'EBADCSRFTOKEN') return res.status(403).send('Form tampered with');
+  if (err?.status === 403) return res.status(403).send('Forbidden');
+  // Path tanpa query (query bisa memuat token/secret).
+  const path = String(req?.originalUrl ?? req?.url ?? '').split('?')[0];
+  // Kesalahan klien (JSON rusak 400, body terlalu besar 413, ...): bukan error aplikasi. Dijawab dengan statusnya
+  // dan dicatat warn, agar siapa pun di internet tidak bisa memicu peringatan error ke admin.
+  const status = Number(err?.status ?? err?.statusCode);
+  if (status >= 400 && status < 500) {
+    logger.warn('Request ditolak', { source: 'http', err, method: req?.method, path, status });
+    return res.status(status).send(status === 413 ? 'Payload Too Large' : 'Bad Request');
+  }
+  logger.error('Error tak tertangani', { source: 'http', err, method: req?.method, path, status: 500 });
+  return res.status(500).send('Internal Server Error');
 }

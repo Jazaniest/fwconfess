@@ -14,6 +14,7 @@
  */
 import session from 'express-session';
 import * as defaultRepo from '../repositories/session.repo.js';
+import { logger } from './logger.js';
 
 export const TG_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari (alur teks punya TTL sendiri 10 menit)
 export const WEB_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
@@ -214,7 +215,12 @@ export function createWebSessionStore(opts = {}) {
 }
 
 /** Hapus baris sesi yang sudah kedaluwarsa (dijadwalkan berkala dari startBot). Tidak pernah melempar. */
-export async function cleanupExpiredSessions({ repo = defaultRepo, now = Date.now, log = console } = {}) {
+const jobLog = {
+  log: (msg) => logger.info(msg, { source: 'job' }),
+  warn: (msg) => logger.warn(msg, { source: 'job' }),
+};
+
+export async function cleanupExpiredSessions({ repo = defaultRepo, now = Date.now, log = jobLog } = {}) {
   try {
     const n = await repo.deleteExpiredSessions(now());
     if (n > 0) log.log(`🧹 ${n} sesi kedaluwarsa dibersihkan.`);

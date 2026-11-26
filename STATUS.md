@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh. Suite: **45 file / 1276 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh; 2026-11-26 ditambah log aktivitas (A12, branch `feat/app-logs`: 56 file / 1472 test lulus). Suite saat audit: **45 file / 1276 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -19,6 +19,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A8 | ~~Daget: batal + hadiah~~ **SELESAI**: admin bisa membatalkan daget aktif (konfirmasi, diumumkan ke channel); kolom `dagetan.prize` + langkah hadiah di wizard (5 langkah). "Ubah" sengaja tidak dibuat (batal + buat ulang). Lihat "Daget: batal + hadiah (A8)". | Kolom `prize` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
 | A9 | ~~Donasi: agregasi donatur~~ **SELESAI**: donatur anonim tidak lagi diranking di Top Donator (ringkasan terpisah "Donasi anonim"), nama digabung tanpa peduli spasi tepi/huruf besar. Donasi sengaja TIDAK dikaitkan ke akun (ID dari teks Trakteer bisa dipalsukan). Lihat "Donasi: agregasi donatur (A9)". | Tanpa perubahan skema; cukup restart bot. | **Restart bot** |
 | A10 | ~~Cache keanggotaan~~ **SELESAI**: hasil "anggota" di-cache 60 dtk per (chat, user) + permintaan bersamaan digabung; "bukan anggota"/gagal tidak di-cache. Lihat "Cache keanggotaan channel/grup (A10)". | Tanpa perubahan skema; restart bot. `.env` boleh kosong (opsional `MEMBERSHIP_CACHE_TTL_MS`). | **Restart bot** |
+| A12 | ~~Log aktivitas bertingkat~~ **SELESAI (kode, branch `feat/app-logs`, belum di-commit)**: logger `debug/info/warn/error/fatal`, tabel `app_logs` + `app_log_issues`, halaman `/admin/logs`, peringatan Telegram error/fatal ke `ADMIN_ID` (dibatasi), retensi 14/90 hari. Lihat "Log aktivitas (A12)". | Produksi: `npm run db:sync` (atau `migrations/005_add_app_logs.sql`), restart bot. Sisa: log `info` webhook pembayaran setelah perbaikan `payment.js` masuk `main`. | **Jalankan** |
 | A11 | ~~Balapan dua chat aktif~~ **SELESAI**: terbukti dengan test konkuren, lalu `createChatSession` dibuat atomik (transaksi + kunci baris user); yang kalah balapan ditolak rapi. `handlerTimeout` ditelaah: tidak perlu kode. Lihat "Hit Me: balapan persetujuan (A11)". | Tanpa perubahan skema; restart bot. | **Restart bot** |
 
 ### B. Perlu Anda uji sendiri (butuh dunia nyata; test otomatis tidak bisa)
@@ -130,6 +131,7 @@ Tidak bisa diperbaiki dari kode: RTT ±220 ms ke Telegram dari jaringan ini (ter
 | Donasi | src/handlers/donasi/donasi.js | P3 | verified | donasi.test.js (35). Data lama perlu dikoreksi (D3) |
 | Cari tag | src/commands/search.js | P3 | verified | search-tag.test.js (28). Mati secara default (`feature_tagging_enabled`) |
 | Panel admin bot (laporan, broadcast, statistik, user, ban, rank CRUD, rate limit, feature flag, referral, iklan) | src/commands/admin.js, src/handlers/admin/* | P2 | verified | admin-panel/reports/broadcast/stats/rank-crud/user-detail.test.js. Perlu uji nyata: B8; A4 |
+| Log aktivitas (A12) | src/services/logger.js, log-*.js, logging-setup.js, src/repositories/log.repo.js, src/jobs/log-cleanup.js, views/logs.ejs, views/log-issue.ejs | P2 | verified (tanpa Telegram asli) | log-redact/logger/log-alert/log-capture/log-events/log-cleanup/admin-logs.test.js + log.repo.test.js. Belum: peringatan di Telegram asli, tampilan di browser |
 | Panel admin web | src/routes/admin.js, views/* | P3 | verified | server.test.js (login/sesi/CSRF/pembatas), admin-web-nav.test.js, admin-web-write.test.js (24: settings, suspend/activate, Users/Confessions/Donations). Perlu uji nyata: B6 |
 | `src/commands/database.js` (fasad `Database.*`) | src/commands/database.js | P3 | verified (tidak langsung) | Dipakai luas dan tercakup test fitur; kini hanya memuat alias yang dipakai (A6) |
 | ~~`src/utils/keyboard.js`, `test.js`~~ | - | P3 | dihapus | A6 |
@@ -804,3 +806,44 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 
 **Test**: `confess-concurrency.test.js` (13: skenario laporan persis, bersamaan, atomik, rilis saat gagal, saldo gratis, latensi), `update-queue.test.js` (17), `trace.test.js` (7), `server.test.js` (+2 shutdown). Tanpa perubahan skema; restart bot.
 - Catatan tes: `.env.example` memuat `BOT_TRACE` (dipaksa oleh `env.test.js`).
+
+## Log aktivitas (A12), 2026-11-26
+
+Desain: `docs/superpowers/specs/2026-11-26-log-aktivitas-design.md`; rencana: `docs/superpowers/plans/2026-11-26-log-aktivitas.md`. Dikerjakan di worktree `.claude/worktrees/feat-app-logs` (branch `feat/app-logs` dari `main` 2181f8c), **belum di-commit**. Belum dicek di Telegram asli atau browser.
+
+**Keputusan pemilik**: cakupan = kejadian sistem/bisnis penting + semua error (bukan setiap update); tempat melihat = web `/admin/logs` + peringatan Telegram error/fatal; `unhandledRejection` dicatat `error` dan bot tetap jalan (sebelumnya Node mematikan proses); `uncaughtException` tetap mematikan proses.
+
+**Tingkat**
+| Tingkat | Kapan | Disimpan | Peringatan |
+|---|---|---|---|
+| `debug` | satu baris per update (jenis, pengirim, ms) | hanya bila `LOG_LEVEL=debug` | - |
+| `info` | start/stop, job selesai, menfess terbit (id menfess saja), login/aksi admin web | ya | - |
+| `warn` | tertangani tapi tak terduga: semua `console.warn` lama, login admin gagal, antrean user penuh | ya, dikelompokkan | - |
+| `error` | operasi gagal: `bot.catch`, antrean per user, error Express (500), `unhandledRejection`, semua `console.error` lama | ya, dikelompokkan | ya |
+| `fatal` | `uncaughtException`, start gagal, polling berhenti | ya, dikelompokkan | ya, segera |
+
+**Cara kerja**
+- `src/services/logger.js` (`logger.info(msg, { source, err, ...context })`): sinkron, tidak pernah melempar. Samarkan rahasia (`log-redact.js`: nilai env `BOT_TOKEN`, `TRAKTEER_WEBHOOK_SECRET`, `SESSION_SECRET`, `DB_PASSWORD`, `AD_CALLBACK_SECRET`, `ADMIN_PASSWORD(_HASH)`; pola token bot, path `/telegraf/<secret>`; kunci context `token|secret|password|cookie|authorization|hash|csrf`), cetak ke konsol, beri tahu alerter, masukkan antrean.
+- `log-writer.js`: kirim berkelompok tiap 2 dtk / 50 baris, antrean maks 1000 (terlama dibuang). DB gagal = batch dibuang (sudah tercetak di konsol) + 1 peringatan konsol per menit; tidak pernah lewat logger.
+- `log-alert.js`: ke `ADMIN_ID`, teks polos, tanpa id user/context. Per masalah paling sering 1x per 10 menit (berikutnya menyebut "+N sejak peringatan terakhir"), maks 20 per jam lalu satu pesan "dibisukan". Waktu peringatan terakhir disimpan di `app_log_issues.last_alert_at` dan dibaca saat start (crash berulang tidak membanjiri). "Tandai selesai" di web membuka jendela lagi. `LOG_ALERTS=0` mematikan.
+- `logging-setup.js` (`installLogging`, dipanggil HANYA saat `node server.js` dijalankan langsung): writer DB, pembungkus `console.error/warn` lama (tetap tercetak; `source = console`), handler proses, alerter setelah bot dibuat. Test fitur lain tidak memasangnya (logger = konsol saja).
+- Pengelompokan "Masalah" per fingerprint (SHA-1 16 hex dari tingkat kelompok + source + nama error + pesan dinormalisasi (angka/hex/kutipan) + frame `src/...` pertama tanpa nomor baris). Masalah selesai yang terjadi lagi dibuka kembali.
+- Anonimitas: teks pesan tidak pernah masuk context (`src/utils/describe-update.js` hanya `updateId`, jenis update, jenis chat, `userId`); log "Menfess terbit" hanya `confessionId` + `channelMessageId`. `userId` ada di context error (hanya admin yang bisa membaca `/admin/logs`; halaman Confessions sudah menampilkan pengirim ke admin).
+- Retensi `src/jobs/log-cleanup.js`: `debug|info|warn` 14 hari, `error|fatal` dan masalah 90 hari; saat start + harian 03:45 (`LOG_CLEANUP_CRON`), DELETE per 5000.
+- Web: menu "Logs". Tab **Masalah** (status, tingkat; jumlah, pertama/terakhir terlihat WIB), detail `/admin/logs/issues/<fp>` (stack terakhir, 50 kejadian, tombol Tandai selesai/Buka lagi dengan CSRF), tab **Semua log** (tingkat minimum, sumber, tanggal WIB, cari teks; context/stack di `<details>`). 50 per halaman.
+
+**Skema**: tabel `app_logs`, `app_log_issues` di `src/db/schema-spec.js`, `tests/schema.missing.sql`, `migrations/005_add_app_logs.sql`. Env baru (opsional): `LOG_LEVEL`, `LOG_ALERTS` (+ `APP_URL` dipakai untuk tautan peringatan).
+
+**Perubahan perilaku yang terlihat**: konsol kini bercap waktu untuk `logger.*` (`[ISO] ERROR bot: ...` + stack); mode webhook tidak lagi mencetak path `/telegraf/<secret>`; `bot.catch` mencatat stack lengkap (dulu hanya pesan).
+
+**Sengaja belum**: `console.*` lama di 40 file tidak dipindah satu per satu (ditangkap pembungkus); `console.log` tidak ditangkap; log `info` webhook pembayaran (`payment.js`/`referral.service.js` sedang diperbaiki sesi lain; `console.error` di sana tetap tertangkap pembungkus).
+
+**Langkah produksi**: backup -> `npm run db:check` -> `npm run db:sync` (membuat 2 tabel) -> isi `APP_URL` bila ingin tautan lengkap -> restart -> buka `/admin/logs`. Uji: picu error (mis. matikan DB sebentar) dan pastikan admin menerima satu peringatan.
+
+**Perbaikan dari tinjauan akhir** (masing-masing dengan test yang gagal dulu): cetakan `console.error/warn` lama ikut disamarkan (dulu hanya salinan DB); `?page=` raksasa tidak lagi 500 (dibatasi 100000); peringatan `fatal` saat start gagal / sebelum keluar kini terkirim (alerter dibuat dari `BOT_TOKEN` sebelum `main()`, `flushLogs` menunggu kiriman Telegram maks 2 dtk); kegagalan menfess = satu log error (dulu 3 `console.error`, salah satunya "👤 User: <id>" menjadi judul peringatan); angka ≥ 5 digit di judul peringatan diganti `<id>`; error klien 4xx (JSON rusak, body terlalu besar) dijawab dengan statusnya dan dicatat `warn` (dulu 500 + peringatan error yang bisa dipicu siapa pun).
+
+**Ditunda (minor, keputusan pemilik)**: alasan `unhandledRejection` berupa objek aneh (`Object.create(null)`) hilang tanpa jejak / objek biasa tercatat `[object Object]`; rantai `Error.cause` tidak disimpan; `redactValue` tanpa batas lebar (array/Buffer besar disalin penuh sebelum dipotong 8 KB); `getAlertSeeds` saat start tanpa batas waktu pendek; `await installLogging()` di luar `try` di `server.js` (saat ini tidak bisa gagal); `callback_data` seperti `hitme_<id pengirim>` ikut di context error/debug (hanya admin); `VALUES()` di upsert usang di MySQL 8.0.20+ (dibutuhkan MariaDB 10.4); satu baris rusak membuang satu batch 500 baris.
+
+**Hasil 2026-11-26**: suite penuh 56 file / 1472 test lulus (373 dtk), lint 0 error / 15 peringatan lama. Run penuh sebelumnya (836 dtk, mesin sibuk) gagal 2 test `bot-router.test.js` dengan `Hook timed out in 10000ms` di `beforeEach` (pola yang sama dengan catatan E4-E8); run ulang bersih.
+
+**Test**: `log-redact` (21), `logger` (22, termasuk writer), `log-alert` (14), `log-capture` (22), `log-events` (6), `log-cleanup` (5), `admin-logs` (8), `tests/repositories/log.repo.test.js` (12) = 110 test baru; test lama yang disesuaikan: `schema.test.js` (+2 tabel), `server.test.js` (+jadwal log), `admin-web-nav.test.js` (Logs kini ada di menu). Mode `TEST_SCHEMA_SOURCE=sync`: `log.repo.test.js` lulus.

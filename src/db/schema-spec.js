@@ -375,6 +375,44 @@ export const TABLES = [
     ],
     keys: ['KEY `idx_bot_sessions_expires` (`expires_at`)'],
   }),
+
+  // Log aktivitas (src/services/logger.js): satu baris per kejadian. Waktu = epoch ms (bebas zona waktu server).
+  table('app_logs', {
+    id: 'BIGINT NOT NULL AUTO_INCREMENT',
+    cols: [
+      ['ts', 'BIGINT NOT NULL'],
+      ['level', 'VARCHAR(5) NOT NULL'],
+      ['source', 'VARCHAR(20) NOT NULL'],
+      ['message', 'VARCHAR(1000) NOT NULL'],
+      ['context', 'TEXT NULL'],
+      ['stack', 'TEXT NULL'],
+      ['fingerprint', 'CHAR(16) NULL'],
+    ],
+    keys: [
+      'KEY `idx_app_logs_ts` (`ts`)',
+      'KEY `idx_app_logs_level_ts` (`level`, `ts`)',
+      'KEY `idx_app_logs_fp_ts` (`fingerprint`, `ts`)',
+    ],
+  }),
+
+  // Masalah terkelompok (warn/error/fatal) per fingerprint, ala Sentry.
+  table('app_log_issues', {
+    pk: 'PRIMARY KEY (`fingerprint`)',
+    cols: [
+      ['fingerprint', 'CHAR(16) NOT NULL'],
+      ['level', 'VARCHAR(5) NOT NULL'],
+      ['source', 'VARCHAR(20) NOT NULL'],
+      ['title', 'VARCHAR(255) NOT NULL'],
+      ['count', 'INT NOT NULL DEFAULT 0'],
+      ['first_seen', 'BIGINT NOT NULL'],
+      ['last_seen', 'BIGINT NOT NULL'],
+      ['last_stack', 'TEXT NULL'],
+      ['status', "VARCHAR(10) NOT NULL DEFAULT 'open'"],
+      ['resolved_at', 'BIGINT NULL'],
+      ['last_alert_at', 'BIGINT NULL'],
+    ],
+    keys: ['KEY `idx_app_log_issues_status_seen` (`status`, `last_seen`)'],
+  }),
 ];
 
 /**

@@ -1,0 +1,150 @@
+<%
+  const badge = {
+    debug: 'bg-gray-100 text-gray-600',
+    info: 'bg-blue-100 text-blue-700',
+    warn: 'bg-yellow-100 text-yellow-800',
+    error: 'bg-red-100 text-red-700',
+    fatal: 'bg-red-700 text-white',
+  };
+  const qs = (extra) => {
+    const p = new URLSearchParams();
+    if (tab === 'all') p.set('tab', 'all');
+    for (const [k, v] of Object.entries({ ...filter, ...extra })) if (v !== '' && v !== undefined && v !== null) p.set(k, String(v));
+    return p.toString();
+  };
+%>
+<div class="flex flex-wrap items-center gap-2 mb-4 border-b border-gray-200">
+  <a href="/admin/logs" class="px-3 py-2 text-sm font-medium <%= tab === 'issues' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-gray-800' %>">Masalah (<%= openCount %> terbuka)</a>
+  <a href="/admin/logs?tab=all" class="px-3 py-2 text-sm font-medium <%= tab === 'all' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-gray-800' %>">Semua log</a>
+</div>
+
+<% if (tab === 'issues') { %>
+  <form method="get" action="/admin/logs" class="flex flex-wrap items-end gap-3 mb-4 text-sm">
+    <label class="flex flex-col gap-1">
+      <span class="text-xs text-gray-500">Status</span>
+      <select name="status" class="border rounded px-2 py-1">
+        <% [['open', 'Terbuka'], ['resolved', 'Selesai'], ['all', 'Semua']].forEach(([v, l]) => { %>
+          <option value="<%= v %>" <%= filter.status === v ? 'selected' : '' %>><%= l %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="flex flex-col gap-1">
+      <span class="text-xs text-gray-500">Tingkat</span>
+      <select name="level" class="border rounded px-2 py-1">
+        <option value="">Semua</option>
+        <% ['warn', 'error', 'fatal'].forEach((v) => { %>
+          <option value="<%= v %>" <%= filter.level === v ? 'selected' : '' %>><%= v.toUpperCase() %></option>
+        <% }) %>
+      </select>
+    </label>
+    <button class="px-3 py-1 bg-blue-500 text-white rounded hover:bg-blue-600">Terapkan</button>
+  </form>
+
+  <div class="bg-white rounded shadow overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-200 text-left">
+        <tr>
+          <th class="p-2">Tingkat</th>
+          <th class="p-2">Judul</th>
+          <th class="p-2">Sumber</th>
+          <th class="p-2 text-right">Jumlah</th>
+          <th class="p-2">Pertama</th>
+          <th class="p-2">Terakhir</th>
+          <th class="p-2">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% issues.forEach((i) => { %>
+          <tr class="border-b hover:bg-gray-50">
+            <td class="p-2"><span class="px-2 py-0.5 rounded text-xs font-semibold <%= badge[i.level] || '' %>"><%= String(i.level).toUpperCase() %></span></td>
+            <td class="p-2 max-w-md"><a class="text-blue-600 hover:underline break-words" href="/admin/logs/issues/<%= i.fingerprint %>"><%= i.title %></a></td>
+            <td class="p-2 text-xs font-mono"><%= i.source %></td>
+            <td class="p-2 text-right font-semibold"><%= i.count %></td>
+            <td class="p-2 text-xs whitespace-nowrap"><%= fmtTime(i.first_seen) %></td>
+            <td class="p-2 text-xs whitespace-nowrap"><%= fmtTime(i.last_seen) %></td>
+            <td class="p-2 text-xs"><%= i.status === 'resolved' ? 'Selesai' : 'Terbuka' %></td>
+          </tr>
+        <% }) %>
+        <% if (issues.length === 0) { %>
+          <tr><td colspan="7" class="p-4 text-center text-gray-400">Tidak ada masalah.</td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+<% } else { %>
+  <form method="get" action="/admin/logs" class="flex flex-wrap items-end gap-3 mb-4 text-sm">
+    <input type="hidden" name="tab" value="all">
+    <label class="flex flex-col gap-1">
+      <span class="text-xs text-gray-500">Tingkat minimum</span>
+      <select name="level" class="border rounded px-2 py-1">
+        <option value="">Semua</option>
+        <% levels.forEach((v) => { %>
+          <option value="<%= v %>" <%= filter.level === v ? 'selected' : '' %>><%= v.toUpperCase() %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="flex flex-col gap-1">
+      <span class="text-xs text-gray-500">Sumber</span>
+      <select name="source" class="border rounded px-2 py-1">
+        <option value="">Semua</option>
+        <% ['bot', 'http', 'process', 'job', 'console', 'admin', 'app'].forEach((v) => { %>
+          <option value="<%= v %>" <%= filter.source === v ? 'selected' : '' %>><%= v %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="flex flex-col gap-1">
+      <span class="text-xs text-gray-500">Dari (WIB)</span>
+      <input type="date" name="from" value="<%= filter.from %>" class="border rounded px-2 py-1">
+    </label>
+    <label class="flex flex-col gap-1">
+      <span class="text-xs text-gray-500">Sampai (WIB)</span>
+      <input type="date" name="to" value="<%= filter.to %>" class="border rounded px-2 py-1">
+    </label>
+    <label class="flex flex-col gap-1 grow min-w-[12rem]">
+      <span class="text-xs text-gray-500">Cari teks</span>
+      <input type="search" name="q" value="<%= filter.q %>" maxlength="200" class="border rounded px-2 py-1" placeholder="isi pesan log">
+    </label>
+    <button class="px-3 py-1 bg-blue-500 text-white rounded hover:bg-blue-600">Terapkan</button>
+  </form>
+
+  <p class="text-sm text-gray-500 mb-2">Total: <strong><%= total %></strong> log</p>
+  <div class="bg-white rounded shadow divide-y">
+    <% logs.forEach((l) => { %>
+      <details class="p-2 text-sm">
+        <summary class="cursor-pointer flex flex-wrap items-baseline gap-2">
+          <span class="text-xs text-gray-500 whitespace-nowrap"><%= fmtTime(l.ts) %></span>
+          <span class="px-2 py-0.5 rounded text-xs font-semibold <%= badge[l.level] || '' %>"><%= String(l.level).toUpperCase() %></span>
+          <span class="text-xs font-mono text-gray-500"><%= l.source %></span>
+          <span class="break-words"><%= l.message %></span>
+        </summary>
+        <div class="mt-2 space-y-2">
+          <% if (l.fingerprint) { %>
+            <a class="text-xs text-blue-600 hover:underline" href="/admin/logs/issues/<%= l.fingerprint %>">Lihat masalah <%= l.fingerprint %></a>
+          <% } %>
+          <% if (l.context) { %>
+            <pre class="text-xs bg-gray-50 p-2 rounded overflow-x-auto whitespace-pre-wrap break-all"><%= l.context %></pre>
+          <% } %>
+          <% if (l.stack) { %>
+            <pre class="text-xs bg-gray-900 text-gray-100 p-2 rounded overflow-x-auto"><%= l.stack %></pre>
+          <% } %>
+          <% if (!l.context && !l.stack) { %><p class="text-xs text-gray-400">Tanpa context.</p><% } %>
+        </div>
+      </details>
+    <% }) %>
+    <% if (logs.length === 0) { %>
+      <p class="p-4 text-center text-gray-400 text-sm">Tidak ada log.</p>
+    <% } %>
+  </div>
+<% } %>
+
+<% if (totalPages > 1) { %>
+  <div class="flex items-center justify-center gap-2 mt-4 text-sm">
+    <% if (page > 0) { %>
+      <a href="/admin/logs?<%= qs({ page: page - 1 }) %>" class="px-3 py-1 bg-white border rounded hover:bg-gray-100">⬅ Sebelumnya</a>
+    <% } %>
+    <span class="text-gray-500">Hal <%= page + 1 %> dari <%= totalPages %></span>
+    <% if (page < totalPages - 1) { %>
+      <a href="/admin/logs?<%= qs({ page: page + 1 }) %>" class="px-3 py-1 bg-white border rounded hover:bg-gray-100">Selanjutnya ➡</a>
+    <% } %>
+  </div>
+<% } %>

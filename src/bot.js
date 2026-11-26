@@ -17,6 +17,7 @@ import leaderboardCommand from './commands/leaderboard.js';
 import schedule from 'node-schedule';
 import { runWeeklyReset } from './jobs/weekly-reset.js';
 import { runRateLimitCleanup } from './jobs/rate-limit-cleanup.js';
+import { runLogCleanup } from './jobs/log-cleanup.js';
 import searchCommand from './commands/search.js';
 import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
@@ -25,11 +26,25 @@ import { flowGuard, isEditingOrigin } from './utils/flow-state.js';
 import { serializeUpdatesPerUser } from './utils/update-queue.js';
 import { enableTrace } from './utils/trace.js';
 import { createTelegrafSessionStore, cleanupExpiredSessions } from './services/session-store.js';
+import { logger, getLogLevel } from './services/logger.js';
+import { describeUpdateForLog } from './utils/describe-update.js';
+import { debugUpdateLog } from './middleware/debug-log.js';
 
 
 dotenv.config();
 
 // Balasan untuk teks di chat pribadi yang tidak ditunggu alur mana pun (teks polos, tanpa parse_mode).
+/** Error handler yang lolos dari handler Telegraf (bot.catch). Context update tanpa teks pesan. */
+export function handleBotError(err, ctx) {
+  logger.error('Bot handler error', { source: 'bot', err, ...describeUpdateForLog(ctx?.update) });
+}
+
+/** Pencatatan antrean per user (utils/update-queue.js): galat yang lolos dari bot.catch dan update yang dibuang. */
+export const UPDATE_QUEUE_LOG = {
+  onError: (err, update) => logger.error('Update gagal diproses', { source: 'bot', err, ...describeUpdateForLog(update) }),
+  onDrop: (update, key) => logger.warn('Antrean user penuh, update dibuang', { source: 'bot', userKey: key, ...describeUpdateForLog(update) }),
+};
+
 export const NO_FLOW_HINT = 'ℹ️ Tidak ada yang sedang menunggu pesan ini. Ketik /start untuk membuka menu, lalu pilih yang ingin kamu lakukan.';
 export const UNKNOWN_COMMAND_HINT = '❓ Perintah tidak dikenal. Ketik /start untuk membuka menu.';
 
@@ -38,6 +53,8 @@ export const UNKNOWN_COMMAND_HINT = '❓ Perintah tidak dikenal. Ketik /start un
  * supaya bisa dites tanpa token asli, setMyCommands, atau cron.
  */
 export function setupBot(bot, { sessionStore = createTelegrafSessionStore() } = {}) {
+  // LOG_LEVEL=debug: satu baris log per update (jenis, pengirim, durasi; tanpa teks pesan).
+  if (getLogLevel() === 'debug') bot.use(debugUpdateLog());
   // Klik tombol: jawaban callback kosong tidak ditunggu (hemat satu round-trip Telegram per klik).
   bot.use(fastCallbackAnswer());
   // Sesi disimpan di MySQL (tabel bot_sessions): alur teks setengah jalan bertahan saat restart.
@@ -104,6 +121,7 @@ export function setupBot(bot, { sessionStore = createTelegrafSessionStore() } = 
 export const WEEKLY_RESET_CRON = '1 0 * * 1';
 export const SESSION_CLEANUP_CRON = '*/30 * * * *';
 export const RATE_LIMIT_CLEANUP_CRON = '30 3 * * *'; // harian 03:30 (zona waktu server)
+export const LOG_CLEANUP_CRON = '45 3 * * *'; // harian 03:45 (zona waktu server)
 
 export const BOT_COMMANDS = [
   { command: 'start', description: 'Mulai bot' },
@@ -131,12 +149,10 @@ export async function startBot({ bot: injected } = {}) {
   let bot = injected;
   if (!bot) {
     bot = new Telegraf(process.env.BOT_TOKEN);
-    bot.catch((err, ctx) => {
-      console.error(`❌ Bot error for update ${ctx.update?.update_id}:`, err.message);
-    });
+    bot.catch(handleBotError);
     // Polling Telegraf menunggu satu batch selesai sebelum mengambil update berikutnya: handler lambat menahan
     // SEMUA user. Antrean per user: berurutan untuk user yang sama, bersamaan antar user (utils/update-queue.js).
-    serializeUpdatesPerUser(bot);
+    serializeUpdatesPerUser(bot, UPDATE_QUEUE_LOG);
   }
   if (process.env.BOT_TRACE === '1') enableTrace(bot); // diagnosis lag: waktu per update & per panggilan Telegram
   setupBot(bot);
@@ -152,10 +168,13 @@ export async function startBot({ bot: injected } = {}) {
 
   // Jadwalkan reset mingguan (Senin 00:01 menurut zona waktu server)
   schedule.scheduleJob(WEEKLY_RESET_CRON, () => {
-    console.log('⏰ Menjalankan job reset mingguan...');
-    runWeeklyReset(bot, process.env.DISCUSSION_GROUP_ID);
+    logger.info('⏰ Menjalankan job reset mingguan', { source: 'job' });
+    Promise.resolve()
+      .then(() => runWeeklyReset(bot, process.env.DISCUSSION_GROUP_ID))
+      .then(() => logger.info('Job reset mingguan selesai', { source: 'job' }))
+      .catch((err) => logger.error('Job reset mingguan gagal', { source: 'job', err }));
   });
-  console.log('🗓️ Job reset mingguan telah dijadwalkan setiap Senin pukul 00:01.');
+  logger.info('🗓️ Job reset mingguan telah dijadwalkan setiap Senin pukul 00:01.', { source: 'job' });
 
   // Bersihkan sesi kedaluwarsa (bot + panel admin web) di tabel bot_sessions: sekali saat start, lalu tiap 30 menit.
   cleanupExpiredSessions();
@@ -164,6 +183,10 @@ export async function startBot({ bot: injected } = {}) {
   // Pangkas action_rate_limits (satu baris per aksi) agar tidak tumbuh tanpa batas: sekali saat start, lalu harian.
   runRateLimitCleanup();
   schedule.scheduleJob(RATE_LIMIT_CLEANUP_CRON, () => runRateLimitCleanup());
+
+  // Retensi log aktivitas (app_logs/app_log_issues): sekali saat start, lalu harian.
+  runLogCleanup();
+  schedule.scheduleJob(LOG_CLEANUP_CRON, () => runLogCleanup());
 
   // Pembersihan sesi chat & request hit me dijalankan tiap 5 menit oleh setupCleanup()
   // di src/commands/hitme.js. Penghentian bot saat SIGINT/SIGTERM ditangani server.js.

@@ -7,7 +7,7 @@ const REQUIRED_TABLES = [
   'reports', 'bot_config', 'donations', 'rank_confession_limits', 'user_wallets',
   'coin_transactions', 'leaderboards', 'user_badges', 'dagetan', 'daget_winners',
   'user_bans', 'action_rate_limits', 'referral_rewards', 'referral_payouts',
-  'ad_view_tokens', 'ad_view_history',
+  'ad_view_tokens', 'ad_view_history', 'app_logs', 'app_log_issues',
 ];
 
 const REQUIRED_COLUMNS = {

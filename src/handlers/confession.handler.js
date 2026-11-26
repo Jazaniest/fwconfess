@@ -9,6 +9,7 @@ import * as LeaderboardRepo from '../repositories/leaderboard.repo.js';
 import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
 import * as UserRepo from '../repositories/user.repo.js';
+import { logger } from '../services/logger.js';
 
 /**
  * Buat confession handler.
@@ -94,6 +95,8 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
     }
 
     // ── Menfess SUDAH TERBIT. Mulai dari sini tidak ada yang boleh melempar. ──
+    // Hanya id menfess & id pesan channel: id pengirim TIDAK dicatat (anonimitas).
+    logger.info('Menfess terbit', { source: 'bot', confessionId: Number(confessionId), channelMessageId: result.message_id });
     try {
         await ConfessionRepo.finalizeConfession(confessionId, result.message_id);
     } catch (err) {
@@ -228,9 +231,9 @@ export function createConfessionHandler(targetChannelId, commentSystem, showMeSy
       // Belum terbit: kembalikan jatah yang sudah diambil.
       if (slotId) await ConfessionRepo.releaseActionSlot(slotId).catch(() => {});
       if (claimedFree) await UserRepo.refundFreeMenfess(userId).catch(() => {});
-      console.error('❌ ===== ERROR PROCESSING CONFESSION =====');
-      console.error('👤 User:', userId);
-      console.error('💥 Error:', err);
+      // Satu log error (bukan tiga baris console): satu masalah per kegagalan, id user hanya di context (tidak masuk
+      // judul peringatan Telegram).
+      logger.error('Gagal memproses menfess', { source: 'bot', err, userId });
       await pendingNotice;
       await ctx.reply('❌ Terjadi kesalahan saat memproses menfess kamu. Silakan coba lagi atau hubungi admin.');
     }

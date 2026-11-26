@@ -97,6 +97,10 @@ export function validateEnv(env = process.env) {
   optional('BROADCAST_DELAY_MS', 'Harus bilangan bulat >= 0 (bawaan 40).', (v) => INT.test(v));
   optional('TRUST_PROXY', 'Harus angka (jumlah proxy) atau nama/alamat seperti "loopback".', (v) => v.length > 0);
 
+  // Log aktivitas (src/services/logger.js)
+  optional('LOG_LEVEL', 'Pilih debug, info, warn, error, atau fatal (bawaan info; nilai salah = info).', (v) => ['debug', 'info', 'warn', 'error', 'fatal'].includes(v));
+  optional('LOG_ALERTS', 'Isi 0 untuk mematikan peringatan log ke Telegram admin, 1 atau kosong = nyala.', (v) => v === '0' || v === '1');
+
   return { errors, warnings };
 }
 
