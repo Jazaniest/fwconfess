@@ -1,7 +1,6 @@
 import { Database } from '../commands/database.js';
-import * as EconomyRepo from '../repositories/economy.repo.js';
+import * as ReferralRepo from '../repositories/referral.repo.js';
 import * as UserRepo from '../repositories/user.repo.js';
-import { db } from './db.js';
 
 /**
  * Memproses dan memberikan reward referral setelah pengguna baru mendaftar.
@@ -27,8 +26,11 @@ export async function processReferralRewards(newUser) {
 
     let currentReferrerId = newUser.referrer_id;
     let cofounderFound = null;
+    // Kumpulkan dulu semua reward, lalu bayar sekaligus dalam satu transaksi (ReferralRepo.payReferralRewards):
+    // gagal di tengah rantai tidak boleh meninggalkan koin yang sudah masuk tanpa catatan payout (atau sebaliknya).
+    const payouts = [];
 
-    // 1. Proses reward publik (5 level)
+    // 1. Reward publik (5 level)
     for (let level = 1; level <= 5; level++) {
       if (!currentReferrerId) break;
 
@@ -37,16 +39,13 @@ export async function processReferralRewards(newUser) {
 
       const rewardConfig = rewardsConfig.find(r => r.level === level);
       if (rewardConfig && rewardConfig.reward_amount > 0) {
-        const rewardAmount = parseFloat(rewardConfig.reward_amount);
-        await EconomyRepo.addCoins(
-          referrer.telegram_id,
-          rewardAmount,
-          'referral_bonus',
-          `Bonus referral level ${level} dari user ${newUser.telegram_id}`
-        );
-
-        await Database.recordReferralPayout(referrer.telegram_id, newUser.telegram_id, level, rewardAmount); // Perlu dibuat
-        console.log(`[REFERRAL] Memberikan ${rewardAmount} koin ke ${referrer.telegram_id} (Level ${level})`);
+        payouts.push({
+          recipientId: referrer.telegram_id,
+          level,
+          amount: parseFloat(rewardConfig.reward_amount),
+          type: 'referral_bonus',
+          description: `Bonus referral level ${level} dari user ${newUser.telegram_id}`,
+        });
       }
 
       // Cek apakah referrer ini adalah co-founder
@@ -57,42 +56,35 @@ export async function processReferralRewards(newUser) {
       currentReferrerId = referrer.referrer_id;
     }
 
-    // 2. Proses reward co-founder (jika ada)
-    // Jika co-founder sudah ditemukan dalam 5 level pertama
-    if (cofounderFound) {
-      await giveCofounderReward(cofounderFound, newUser, cofounderReward);
-    } else {
-      // Jika tidak, lanjutkan pencarian ke atas
-      while (currentReferrerId) {
-        const upline = await Database.getUserById(currentReferrerId);
-        if (!upline) break;
-        if (upline.is_cofounder) {
-          await giveCofounderReward(upline, newUser, cofounderReward);
-          break; // Berhenti setelah co-founder pertama ditemukan
-        }
-        currentReferrerId = upline.referrer_id;
+    // 2. Reward co-founder: yang ditemukan dalam 5 level pertama, atau co-founder pertama lebih ke atas
+    while (!cofounderFound && currentReferrerId) {
+      const upline = await Database.getUserById(currentReferrerId);
+      if (!upline) break;
+      if (upline.is_cofounder) cofounderFound = upline;
+      currentReferrerId = upline.referrer_id;
+    }
+    if (cofounderFound && cofounderReward > 0) {
+      payouts.push({
+        recipientId: cofounderFound.telegram_id,
+        level: -1, // Level -1 untuk co-founder
+        amount: cofounderReward,
+        type: 'cofounder_bonus',
+        description: `Bonus co-founder dari pendaftaran user ${newUser.telegram_id}`,
+      });
+    }
+
+    const paid = await ReferralRepo.payReferralRewards(newUser.telegram_id, payouts);
+    if (paid) {
+      for (const p of payouts) {
+        console.log(`[REFERRAL] Memberikan ${p.amount} koin ke ${p.recipientId} (${p.level === -1 ? 'co-founder' : `Level ${p.level}`})`);
       }
+    } else if (payouts.length > 0) {
+      console.log(`[REFERRAL] Reward untuk user ${newUser.telegram_id} sudah dibayar oleh pemicu lain. Skipping.`);
     }
 
   } catch (error) {
-    console.error(`❌ [REFERRAL] Gagal memproses reward untuk user ${newUser.telegram_id}:`, error);
+    console.error(`❌ [REFERRAL] Gagal memproses reward untuk user ${newUser.telegram_id} (tidak ada koin yang dikreditkan):`, error);
   }
-}
-
-/**
- * Helper untuk memberikan reward ke co-founder
- */
-async function giveCofounderReward(cofounder, newUser, rewardAmount) {
-    if (rewardAmount > 0) {
-        await EconomyRepo.addCoins(
-            cofounder.telegram_id,
-            rewardAmount,
-            'cofounder_bonus',
-            `Bonus co-founder dari pendaftaran user ${newUser.telegram_id}`
-        );
-        await Database.recordReferralPayout(cofounder.telegram_id, newUser.telegram_id, -1, rewardAmount); // Level -1 untuk co-founder
-        console.log(`[REFERRAL] Memberikan bonus co-founder ${rewardAmount} koin ke ${cofounder.telegram_id}`);
-    }
 }
 
 /**
@@ -101,13 +93,9 @@ async function giveCofounderReward(cofounder, newUser, rewardAmount) {
  */
 export async function triggerReferralReward(userId) {
     try {
-        // 1. Cek apakah reward sudah pernah diberikan untuk user ini
-        const [existingPayouts] = await db.query(
-            'SELECT `id` FROM `referral_payouts` WHERE `new_user_id` = ? LIMIT 1',
-            [userId]
-        );
-
-        if (existingPayouts.length > 0) {
+        // 1. Cek cepat apakah reward sudah pernah diberikan untuk user ini (cek final ada di dalam
+        //    transaksi payReferralRewards, karena dua pemicu bersamaan bisa sama-sama lolos cek ini)
+        if (await ReferralRepo.hasReferralPayout(userId)) {
             console.log(`[REFERRAL_TRIGGER] Reward untuk user ${userId} sudah pernah diproses. Skipping.`);
             return;
         }

@@ -5,6 +5,7 @@ import request from 'supertest';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createPaymentRouter } from '../../src/routes/payment.js';
 import { configService } from '../../src/services/config.service.js';
+import { triggerReferralReward } from '../../src/services/referral.service.js';
 import { createTestBot } from '../helpers/bot.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -220,6 +221,55 @@ describe('POST /payment/webhook', () => {
     });
   });
 
+  describe('rank tidak pernah turun lewat link pembayaran lama', () => {
+    const ADMIN = process.env.ADMIN_ID;
+    const rankOf = async () => (await q('SELECT `rank` FROM users WHERE telegram_id = ?', [USER]))[0].rank;
+    const send = (app, over) => request(app).post('/payment/webhook').set(HEADER, SECRET).send(rankPayload(over));
+    const textsTo = (bot, id) => bot.callsTo('sendMessage').filter((c) => String(c.payload.chat_id) === String(id)).map((c) => c.payload.text);
+
+    beforeEach(async () => {
+      await q("INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('gold', 20, 1, 50000)");
+    });
+
+    it('user sudah gold membayar link vip lama: rank tetap gold, user dan admin diberi tahu, transaksi dicatat', async () => {
+      await q("UPDATE users SET `rank` = 'gold' WHERE telegram_id = ?", [USER]);
+      const { app, bot } = makeApp();
+      expect((await send(app, {})).status).toBe(200);
+      expect(await rankOf()).toBe('gold');
+      const toUser = textsTo(bot, USER);
+      expect(toUser).toHaveLength(1);
+      expect(toUser[0]).not.toMatch(/Upgrade Berhasil/);
+      expect(toUser[0]).toMatch(/tidak diubah/);
+      expect(toUser[0]).toContain('trx-rank-1');
+      const toAdmin = textsTo(bot, ADMIN);
+      expect(toAdmin).toHaveLength(1);
+      expect(toAdmin[0]).toContain('trx-rank-1');
+      expect(await q('SELECT * FROM processed_payments')).toHaveLength(1); // diklaim: retry Trakteer tidak mengulang pemberitahuan
+      await send(app, {});
+      expect(textsTo(bot, USER)).toHaveLength(1);
+    });
+
+    it('membayar rank yang sama dua kali (transaksi berbeda): rank tetap, tanpa "Upgrade Berhasil" kedua', async () => {
+      const { app, bot } = makeApp();
+      await send(app, {});
+      await send(app, { transaction_id: 'trx-rank-2' });
+      expect(await rankOf()).toBe('vip');
+      const toUser = textsTo(bot, USER);
+      expect(toUser).toHaveLength(2);
+      expect(toUser[0]).toMatch(/Upgrade Berhasil/);
+      expect(toUser[1]).not.toMatch(/Upgrade Berhasil/);
+      expect(toUser[1]).toContain('trx-rank-2');
+    });
+
+    it('peningkatan sungguhan (vip -> gold) tetap berhasil', async () => {
+      await q("UPDATE users SET `rank` = 'vip' WHERE telegram_id = ?", [USER]);
+      const { app, bot } = makeApp();
+      await send(app, { supporter_message: `UPGRADE;gold;${USER}`, price: 50000 });
+      expect(await rankOf()).toBe('gold');
+      expect(textsTo(bot, USER)[0]).toMatch(/Upgrade Berhasil/);
+    });
+  });
+
   describe('payload rusak', () => {
     it('JSON rusak => 400, server tidak crash', async () => {
       const { app } = makeApp();
@@ -274,7 +324,7 @@ describe('POST /payment/webhook', () => {
     it('pembelian rank pertama: referrer dapat koin (asinkron)', async () => {
       const { app } = makeApp();
       await post(app, rankPayload());
-      // Koin dikreditkan dulu, baru payout dicatat (dua langkah terpisah): tunggu keduanya, bukan hanya saldo.
+      // Reward dipicu tanpa ditunggu webhook: tunggu sampai koin dan catatan payout (satu transaksi) terlihat.
       await vi.waitFor(async () => {
         expect(await refBalance()).toBe(2);
         expect(await q('SELECT * FROM referral_payouts')).toHaveLength(1);
@@ -289,6 +339,47 @@ describe('POST /payment/webhook', () => {
       await post(app, rankPayload({ transaction_id: 'trx-rank-2' }));
       await new Promise((r) => setTimeout(r, 300));
       expect(await refBalance()).toBe(2);
+    });
+
+    it('dipicu bersamaan (mis. webhook + beli koin): reward tetap sekali', async () => {
+      await Promise.all([triggerReferralReward(USER), triggerReferralReward(USER), triggerReferralReward(USER)]);
+      expect(await refBalance()).toBe(2);
+      expect(await q('SELECT * FROM referral_payouts')).toHaveLength(1);
+    });
+
+    it('gagal di tengah rantai: tidak ada koin yang masuk; pemicu berikutnya membayar semua level tepat sekali', async () => {
+      const REF2 = 333333;
+      await seedUser({ telegram_id: REF2, username: 'ref2' });
+      await q('UPDATE users SET referrer_id = ? WHERE telegram_id = ?', [REF2, REF]);
+      await q('INSERT INTO referral_rewards (level, reward_amount) VALUES (2, 1)');
+      const balance = async (id) => Number((await q('SELECT balance FROM user_wallets WHERE user_id = ?', [id]))[0]?.balance ?? 0);
+
+      // Simulasikan DB gagal saat mencatat payout level 2 (setelah level 1 diproses), lewat pool maupun koneksi.
+      const isPayoutForRef2 = (sql, params) => /INSERT INTO `referral_payouts`/.test(String(sql)) && (params ?? []).includes(REF2);
+      const boom = () => Promise.reject(new Error('simulasi DB gagal'));
+      const poolQuery = db.query.bind(db);
+      const poolGetConn = db.getConnection.bind(db);
+      const querySpy = vi.spyOn(db, 'query').mockImplementation((sql, params) => (isPayoutForRef2(sql, params) ? boom() : poolQuery(sql, params)));
+      const connSpy = vi.spyOn(db, 'getConnection').mockImplementation(async () => {
+        const conn = await poolGetConn();
+        const query = conn.query.bind(conn);
+        const release = conn.release.bind(conn);
+        conn.query = (sql, params) => (isPayoutForRef2(sql, params) ? boom() : query(sql, params));
+        conn.release = () => { conn.query = query; conn.release = release; return release(); };
+        return conn;
+      });
+
+      await triggerReferralReward(USER);
+      querySpy.mockRestore();
+      connSpy.mockRestore();
+      expect(await balance(REF)).toBe(0);
+      expect(await balance(REF2)).toBe(0);
+      expect(await q('SELECT * FROM referral_payouts')).toHaveLength(0);
+
+      await triggerReferralReward(USER);
+      expect(await balance(REF)).toBe(2);
+      expect(await balance(REF2)).toBe(1);
+      expect(await q('SELECT level FROM referral_payouts ORDER BY level')).toEqual([{ level: 1 }, { level: 2 }]);
     });
   });
 });

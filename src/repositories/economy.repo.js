@@ -1,6 +1,6 @@
 import { db } from '../services/db.js';
 import { randomUUID } from 'crypto';
-import { assignRank } from './user.repo.js';
+import { assignRank, lockAndCheckRankUpgrade } from './user.repo.js';
 
 /**
  * Mendapatkan atau membuat dompet untuk pengguna.
@@ -32,17 +32,7 @@ export async function addCoins(userId, amount, type, description, transactionId 
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
-
-    await connection.query(
-        'INSERT INTO user_wallets (user_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?',
-        [userId, amount, amount]
-    );
-
-    await connection.query(
-      'INSERT INTO coin_transactions (id, user_id, type, amount, description) VALUES (?, ?, ?, ?, ?)',
-      [transactionId || randomUUID(), userId, type, amount, description]
-    );
-
+    await creditOnConnection(connection, userId, amount, type, description, transactionId);
     await connection.commit();
     console.log(`💰 Ekonomi: ${amount} koin ditambahkan ke user ${userId} untuk '${description}'.`);
     return true;
@@ -53,6 +43,21 @@ export async function addCoins(userId, amount, type, description, transactionId 
   } finally {
     connection.release();
   }
+}
+
+/**
+ * Tambah saldo + catat coin_transactions pada koneksi/transaksi yang sudah berjalan (tanpa commit).
+ * Melempar bila gagal, agar pemanggil bisa me-rollback seluruh transaksinya.
+ */
+export async function creditOnConnection(connection, userId, amount, type, description, transactionId = null) {
+  await connection.query(
+    'INSERT INTO user_wallets (user_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?',
+    [userId, amount, amount]
+  );
+  await connection.query(
+    'INSERT INTO coin_transactions (id, user_id, type, amount, description) VALUES (?, ?, ?, ?, ?)',
+    [transactionId || randomUUID(), userId, type, amount, description]
+  );
 }
 
 /**
@@ -133,12 +138,10 @@ export async function purchaseRankWithCoins(userId, rank, priceCoins) {
     async (connection) => {
       // Kunci baris user lalu cek rank sekarang. Dua klik cepat: yang kedua menunggu, melihat
       // rank sudah berubah -> error -> koin di-rollback (tidak kena potong dua kali).
-      const [rows] = await connection.query(
-        'SELECT `rank` FROM `users` WHERE `telegram_id` = ? FOR UPDATE',
-        [userId]
-      );
-      if (rows.length !== 1 || rows[0].rank === rank) {
-        throw Object.assign(new Error(`User ${userId} tidak ada atau sudah rank ${rank}`), { code: 'RANK_NOT_CHANGED' });
+      // Rank yang baru saja naik lewat jalur lain (mis. webhook Rupiah) juga tidak bisa diturunkan.
+      const { upgrade } = await lockAndCheckRankUpgrade(connection, userId, rank);
+      if (!upgrade) {
+        throw Object.assign(new Error(`User ${userId} tidak ada, sudah rank ${rank}, atau rank itu tidak lebih tinggi`), { code: 'RANK_NOT_CHANGED' });
       }
       await assignRank({ userId, rank }, connection);
     }
