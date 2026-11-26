@@ -71,27 +71,37 @@ const gracefulShutdown = createGracefulShutdown({
   closeDb: () => db.end(),
 });
 
+/**
+ * Jalankan aplikasi sungguhan: log aktivitas, bot + server, dan penutupan saat SIGINT/SIGTERM.
+ * Dipanggil oleh `node server.js` (npm start) dan oleh `app.cjs` (startup file hosting Node.js runner/Passenger,
+ * yang memuat file ini lewat import sehingga deteksi "dijalankan langsung" di bawah tidak terpenuhi).
+ * Parameter hanya untuk test.
+ */
+export async function run({
+  install = installLogging,
+  start = main,
+  proc = process,
+  exit = (code) => process.exit(code),
+  shutdown = gracefulShutdown,
+} = {}) {
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    proc.on(signal, () => {
+      logger.info(`${signal} diterima, menutup server`, { source: 'app' });
+      shutdown(signal);
+    });
+  }
+  // Log aktivitas dipasang sebelum start (kegagalan start ikut tersimpan dan diperingatkan).
+  const logging = await install({ proc, exit });
+  try {
+    const started = await start();
+    logging.attachBot(started.bot);
+  } catch (err) {
+    logger.fatal('Gagal memulai server', { source: 'process', err });
+    await flushLogs(2000);
+    exit(1);
+  }
+}
+
 // Hanya saat dijalankan langsung (`node server.js` / `npm start`), bukan saat di-import.
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
-if (isDirectRun) {
-  (async () => {
-    // Log aktivitas dipasang sebelum start (kegagalan start ikut tersimpan); peringatan Telegram setelah bot ada.
-    const logging = await installLogging();
-    try {
-      const started = await main();
-      logging.attachBot(started.bot);
-    } catch (err) {
-      logger.fatal('Gagal memulai server', { source: 'process', err });
-      await flushLogs(2000);
-      process.exit(1);
-    }
-  })();
-  process.on('SIGINT', () => {
-    logger.info('SIGINT diterima, menutup server', { source: 'app' });
-    gracefulShutdown('SIGINT');
-  });
-  process.on('SIGTERM', () => {
-    logger.info('SIGTERM diterima, menutup server', { source: 'app' });
-    gracefulShutdown('SIGTERM');
-  });
-}
+if (isDirectRun) run();

@@ -29,7 +29,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | B2 | **Hit Me / chat anonim / Reveal** dengan dua akun nyata | Permintaan -> setuju -> relay dua arah -> End Chat -> Reveal (mutual); batas harian per rank |
 | B3 | **Trakteer asli**: kirim uji webhook dari dashboard (Integrasi > Webhook), lalu bayar nominal kecil | Header `X-Webhook-Token` cocok dengan `TRAKTEER_WEBHOOK_SECRET`; bentuk payload (`supporter_message`, `quantity`, `price` = total); pembelian rank `UPGRADE;rank;userId`, top up `TOPUP;item;userId` (quantity = harga/1000), donasi biasa; kirim ulang `transaction_id` tidak menggandakan |
 | B4 | **Situs iklan asli**: `AD_WEBSITE_URL`, `AD_CALLBACK_SECRET` | `/tontoniklan` -> buka tautan -> situs memanggil `POST /webhook/iklan-selesai` -> menfess gratis bertambah; batas harian |
-| B5 | **Mode deploy**: polling vs webhook (`BOT_MODE`, `BOT_WEBHOOK_URL` HTTPS), reverse proxy (`TRUST_PROXY`), `npm start`, Ctrl+C (penutupan bersih) | Bot menjawab; port terpakai ditolak dengan pesan jelas |
+| B5 | **Mode deploy**: polling vs webhook (`BOT_MODE`, `BOT_WEBHOOK_URL` HTTPS), reverse proxy (`TRUST_PROXY`), `npm start`, Ctrl+C (penutupan bersih). Shared hosting DirectAdmin/CloudLinux: ikuti `docs/PANDUAN-HOSTING.md` (startup file `app.cjs`, webhook, cron keep-alive) | Bot menjawab; port terpakai ditolak dengan pesan jelas; di hosting: `getWebhookInfo` tanpa `last_error_message`, `/admin/logs` memuat "Bot running in WEBHOOK mode" |
 | B6 | **Panel admin web**: buat hash dengan `npm run hash-password`, isi `ADMIN_USERNAME`/`ADMIN_PASSWORD_HASH`, login lewat HTTPS | Login, 5 salah = terkunci 15 menit, Users/Reports/Chat/Statistik tampil, suspend/aktifkan user, ubah Settings |
 | B7 | **Cron reset mingguan** (Senin 00:01) | Pengumuman pemenang dan badge muncul; **cek zona waktu server** (lihat C1) |
 | B8 | **Panel admin bot** di akun admin: laporan -> hapus menfess dari channel, broadcast ke 1-2 akun uji, ban/unban, CRUD rank, daget (buat -> undi) | Hasilnya sama dengan yang diharapkan di klien Telegram |
@@ -806,6 +806,15 @@ Data utuh: jumlah baris SEMUA tabel lama sama sebelum dan sesudah (88 baris tota
 
 **Test**: `confess-concurrency.test.js` (13: skenario laporan persis, bersamaan, atomik, rilis saat gagal, saldo gratis, latensi), `update-queue.test.js` (17), `trace.test.js` (7), `server.test.js` (+2 shutdown). Tanpa perubahan skema; restart bot.
 - Catatan tes: `.env.example` memuat `BOT_TRACE` (dipaksa oleh `env.test.js`).
+
+## Hosting: shared hosting DirectAdmin + CloudLinux Node.js Selector (2026-11-26)
+
+Panduan langkah demi langkah: `docs/PANDUAN-HOSTING.md` (subdomain + SSL, MySQL, upload, Setup Node.js App, `npm install --omit=dev` di virtual env, `.env`, `db:sync`, cron keep-alive, cek webhook, update, masalah umum). Belum dicoba di hosting asli.
+
+- **Perubahan kode**: `server.js` mengekspor `run()` (pasang log -> `main()` -> `attachBot`, SIGINT/SIGTERM -> penutupan bertahap, gagal start -> `fatal` + `exit(1)`); `npm start` tetap memanggilnya lewat deteksi "dijalankan langsung". File baru `app.cjs` (CommonJS) = startup file Passenger: `import('./server.js').then((m) => m.run())`, karena Passenger memuat startup file dengan `require()` dan proyek ini ES module (di bawah Passenger `server.js` tidak "dijalankan langsung", jadi tanpa `run()` bot tidak pernah start). Test: `tests/features/server-run.test.js` (4).
+- **Keputusan deploy (dari dokumentasi Passenger)**: wajib `BOT_MODE=webhook` (proses dinyalakan/dimatikan Passenger; idle 300 dtk diatur server, `PassengerMinInstances 1` menjaga 1 proses setelah request pertama) + cron DirectAdmin `curl` tiap 5 menit agar job terjadwal (reset mingguan, pembersihan) tetap jalan. `PORT` diabaikan (reverse port binding Passenger). `PassengerMaxInstancesPerApp` tidak bisa diatur dari `.htaccess`: bila Passenger menyalakan > 1 proses, job cron berjalan ganda (tercatat di panduan sebagai hal yang perlu dicek).
+- **Belum pasti** (dokumen CloudLinux tidak terbaca saat riset): path persis virtual env (`~/nodevenv/...`) dan lokasi log Passenger di akun ini; panduan menyuruh menyalin perintah dari panel.
+- `package-lock.json` ada di `.gitignore`, jadi deploy memakai `npm install --omit=dev` (bukan `npm ci`; versi paket bisa berbeda dari lokal).
 
 ## Log aktivitas (A12), 2026-11-26
 
