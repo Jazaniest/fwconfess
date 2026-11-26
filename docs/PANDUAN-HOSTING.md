@@ -117,8 +117,14 @@ source /home/albagani/nodevenv/domains/bot.albagani.com/fwb-confess/22/bin/activ
    (`rm -rf $APP/node_modules`), hapus aplikasi di panel, lalu buat ulang (langkah 4) agar symlink dibuat lagi.
 2. Masuk virtual environment (perintah dari langkah 4), lalu:
    ```bash
+   cd $APP
+   npm pkg delete devDependencies
    npm install --omit=dev
    ```
+   Baris `npm pkg delete devDependencies` **wajib** di hosting: npm 10.9.9 (bawaan Node 22 di CloudLinux) tetap
+   menghitung paket test (vitest) walau `--omit=dev`, lalu crash dengan
+   `Cannot read properties of null (reading 'edgesOut')`. Baris itu hanya mengubah `package.json` DI SERVER
+   (paket test memang tidak dipakai di produksi); ulangi setiap kali `package.json` baru di-upload.
    Abaikan saran `npm install -g npm@...` di notice npm. (`npm ci` tidak bisa: `package-lock.json` tidak dipakai.)
 3. Cek bcrypt: `node -e "require('bcrypt')" && echo OK`.
 
@@ -223,6 +229,7 @@ hosting di-restart.
 3. Terminal, di virtual environment:
    ```bash
    cd $APP
+   npm pkg delete devDependencies                               # package.json baru ter-upload: wajib lagi
    npm install --omit=dev
    npm run env:check                                            # variabel baru di .env.example?
    mysqldump -u <DB_USER> -p <DB_NAME> > ~/backup_$(date +%Y%m%d).sql
@@ -237,7 +244,7 @@ File yang dihapus di versi baru tidak ikut terhapus oleh Extract; hapus manual b
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| `npm error Cannot read properties of null (reading 'edgesOut')` | `node_modules`/`package-lock.json` terbawa dari komputer lokal. `cd $APP && rm -rf node_modules package-lock.json && npm cache verify`, hapus aplikasi di panel, buat ulang (langkah 4), ulangi langkah 5 |
+| `npm error Cannot read properties of null (reading 'edgesOut')` (log menyebut `idealTree:node_modules/vitest`) | bug npm 10.9.9 pada peer dependency paket test. `cd $APP && npm pkg delete devDependencies && npm install --omit=dev` (langkah 5). Bila `node_modules` di folder aplikasi BUKAN symlink (terbawa upload): hapus juga `node_modules` dan `package-lock.json`, hapus & buat ulang aplikasi di panel |
 | `invalid ELF header` / error `bcrypt` | sama: `node_modules` dari Windows. Seperti baris di atas |
 | Halaman 503 / "Web application could not be started" | lihat log aplikasi di panel. Paling sering: `.env` bermasalah (`npm run env:check`), DB salah, atau startup file bukan `app.cjs` |
 | `ERR_REQUIRE_ESM` / `Cannot use import statement outside a module` | startup file masih `server.js`; ganti ke `app.cjs` |
