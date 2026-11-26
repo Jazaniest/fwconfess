@@ -1,6 +1,6 @@
 # STATUS
 
-Diperbarui setelah audit menyeluruh; 2026-11-26 ditambah log aktivitas (A12, branch `feat/app-logs`: 56 file / 1472 test lulus). Suite saat audit: **45 file / 1276 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
+Diperbarui setelah audit menyeluruh; 2026-11-26 ditambah log aktivitas (A12), panduan hosting, dan perbaikan pembayaran (semua di `main`; hasil suite gabungan di bagian "Penggabungan 2026-11-26" paling bawah). Suite saat audit: **45 file / 1276 test lulus** (`npm test`; juga lulus dalam mode `TEST_SCHEMA_SOURCE=sync`, lihat "Sinkronisasi skema"), lint 0 error. Test memakai MySQL lokal `menfess_bot_test` dengan Telegram di-stub dan HTTP keluar diblokir; **belum ada yang diuji ke Telegram, Trakteer, atau situs iklan asli**. Kode di `.claude/worktrees/**` diabaikan. Detail per fitur ada di bagian "Verifikasi ..." di bawah tabel.
 
 Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diperbaiki; `verified (sebagian)` = ada bagian yang belum dites (disebut di Catatan); `partial` = sebagian besar dites, sisa disebut; `dead` = tidak dipakai.
 
@@ -19,7 +19,7 @@ Arti status: `verified` = punya test otomatis dan bug yang ditemukan sudah diper
 | A8 | ~~Daget: batal + hadiah~~ **SELESAI**: admin bisa membatalkan daget aktif (konfirmasi, diumumkan ke channel); kolom `dagetan.prize` + langkah hadiah di wizard (5 langkah). "Ubah" sengaja tidak dibuat (batal + buat ulang). Lihat "Daget: batal + hadiah (A8)". | Kolom `prize` sudah ada di DB asli (sync dijalankan). Tinggal restart bot. | **Restart bot** |
 | A9 | ~~Donasi: agregasi donatur~~ **SELESAI**: donatur anonim tidak lagi diranking di Top Donator (ringkasan terpisah "Donasi anonim"), nama digabung tanpa peduli spasi tepi/huruf besar. Donasi sengaja TIDAK dikaitkan ke akun (ID dari teks Trakteer bisa dipalsukan). Lihat "Donasi: agregasi donatur (A9)". | Tanpa perubahan skema; cukup restart bot. | **Restart bot** |
 | A10 | ~~Cache keanggotaan~~ **SELESAI**: hasil "anggota" di-cache 60 dtk per (chat, user) + permintaan bersamaan digabung; "bukan anggota"/gagal tidak di-cache. Lihat "Cache keanggotaan channel/grup (A10)". | Tanpa perubahan skema; restart bot. `.env` boleh kosong (opsional `MEMBERSHIP_CACHE_TTL_MS`). | **Restart bot** |
-| A12 | ~~Log aktivitas bertingkat~~ **SELESAI (kode, branch `feat/app-logs`, belum di-commit)**: logger `debug/info/warn/error/fatal`, tabel `app_logs` + `app_log_issues`, halaman `/admin/logs`, peringatan Telegram error/fatal ke `ADMIN_ID` (dibatasi), retensi 14/90 hari. Lihat "Log aktivitas (A12)". | Produksi: `npm run db:sync` (atau `migrations/005_add_app_logs.sql`), restart bot. Sisa: log `info` webhook pembayaran setelah perbaikan `payment.js` masuk `main`. | **Jalankan** |
+| A12 | ~~Log aktivitas bertingkat~~ **SELESAI (kode, di `main`)**: logger `debug/info/warn/error/fatal`, tabel `app_logs` + `app_log_issues`, halaman `/admin/logs`, peringatan Telegram error/fatal ke `ADMIN_ID` (dibatasi), retensi 14/90 hari. Lihat "Log aktivitas (A12)". | Produksi: `npm run db:sync` (atau `migrations/005_add_app_logs.sql`), restart bot. Sisa: log `info` webhook pembayaran (perbaikan `payment.js` sudah di `main`; belum ditambahkan). | **Jalankan** |
 | A11 | ~~Balapan dua chat aktif~~ **SELESAI**: terbukti dengan test konkuren, lalu `createChatSession` dibuat atomik (transaksi + kunci baris user); yang kalah balapan ditolak rapi. `handlerTimeout` ditelaah: tidak perlu kode. Lihat "Hit Me: balapan persetujuan (A11)". | Tanpa perubahan skema; restart bot. | **Restart bot** |
 
 ### B. Perlu Anda uji sendiri (butuh dunia nyata; test otomatis tidak bisa)
@@ -825,7 +825,7 @@ Panduan langkah demi langkah: `docs/PANDUAN-HOSTING.md` (subdomain + SSL, MySQL,
 
 ## Log aktivitas (A12), 2026-11-26
 
-Desain: `docs/superpowers/specs/2026-11-26-log-aktivitas-design.md`; rencana: `docs/superpowers/plans/2026-11-26-log-aktivitas.md`. Dikerjakan di worktree `.claude/worktrees/feat-app-logs` (branch `feat/app-logs` dari `main` 2181f8c), **belum di-commit**. Belum dicek di Telegram asli atau browser.
+Desain: `docs/superpowers/specs/2026-11-26-log-aktivitas-design.md`; rencana: `docs/superpowers/plans/2026-11-26-log-aktivitas.md`. Dikerjakan di branch `feat/app-logs` (commit `8a3c307`), sudah di `main`. Belum dicek di Telegram asli atau browser.
 
 **Keputusan pemilik**: cakupan = kejadian sistem/bisnis penting + semua error (bukan setiap update); tempat melihat = web `/admin/logs` + peringatan Telegram error/fatal; `unhandledRejection` dicatat `error` dan bot tetap jalan (sebelumnya Node mematikan proses); `uncaughtException` tetap mematikan proses.
 
@@ -852,7 +852,7 @@ Desain: `docs/superpowers/specs/2026-11-26-log-aktivitas-design.md`; rencana: `d
 
 **Perubahan perilaku yang terlihat**: konsol kini bercap waktu untuk `logger.*` (`[ISO] ERROR bot: ...` + stack); mode webhook tidak lagi mencetak path `/telegraf/<secret>`; `bot.catch` mencatat stack lengkap (dulu hanya pesan).
 
-**Sengaja belum**: `console.*` lama di 40 file tidak dipindah satu per satu (ditangkap pembungkus); `console.log` tidak ditangkap; log `info` webhook pembayaran (`payment.js`/`referral.service.js` sedang diperbaiki sesi lain; `console.error` di sana tetap tertangkap pembungkus).
+**Sengaja belum**: `console.*` lama di 40 file tidak dipindah satu per satu (ditangkap pembungkus); `console.log` tidak ditangkap; log `info` webhook pembayaran (dulu ditunda karena `payment.js`/`referral.service.js` sedang diperbaiki; perbaikan itu kini di `main`, log-nya belum ditambahkan; `console.error` di sana tetap tertangkap pembungkus).
 
 **Langkah produksi**: backup -> `npm run db:check` -> `npm run db:sync` (membuat 2 tabel) -> isi `APP_URL` bila ingin tautan lengkap -> restart -> buka `/admin/logs`. Uji: picu error (mis. matikan DB sebentar) dan pastikan admin menerima satu peringatan.
 
@@ -863,3 +863,9 @@ Desain: `docs/superpowers/specs/2026-11-26-log-aktivitas-design.md`; rencana: `d
 **Hasil 2026-11-26**: suite penuh 56 file / 1472 test lulus (373 dtk), lint 0 error / 15 peringatan lama. Run penuh sebelumnya (836 dtk, mesin sibuk) gagal 2 test `bot-router.test.js` dengan `Hook timed out in 10000ms` di `beforeEach` (pola yang sama dengan catatan E4-E8); run ulang bersih.
 
 **Test**: `log-redact` (21), `logger` (22, termasuk writer), `log-alert` (14), `log-capture` (22), `log-events` (6), `log-cleanup` (5), `admin-logs` (8), `tests/repositories/log.repo.test.js` (12) = 110 test baru; test lama yang disesuaikan: `schema.test.js` (+2 tabel), `server.test.js` (+jadwal log), `admin-web-nav.test.js` (Logs kini ada di menu). Mode `TEST_SCHEMA_SOURCE=sync`: `log.repo.test.js` lulus.
+
+## Penggabungan 2026-11-26
+
+- Folder utama kini di branch `main`: log aktivitas (`8a3c307`), panduan hosting + `app.cjs` (`006f79c`), perbaikan pembayaran (`648da2b`, branch `fix/payment-rank-referral`), merge `c6cb41d`. Tanpa konflik.
+- Suite penuh setelah merge: **57 file / 1482 test lulus** (373 dtk). Lint `npx eslint . --ignore-pattern ".claude/**"`: 0 error / 15 peringatan lama (`npx eslint .` tanpa pola itu ikut memeriksa salinan lama di `.claude/worktrees/**` dan melaporkan 10 error di sana).
+- Deploy dengan menyalin folder (tanpa git clone): ikuti `docs/PANDUAN-HOSTING.md` langkah 3B; JANGAN ikut menyalin `node_modules/`, `.env`, `.claude/`, `.claude-flow/`, `coverage/`, `backup_*.sql`, `old_src/`, `old-src`, `file.zip`.
