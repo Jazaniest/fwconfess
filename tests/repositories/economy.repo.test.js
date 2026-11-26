@@ -161,6 +161,12 @@ describe('pecahan (DECIMAL) tidak membuat selisih', () => {
 });
 
 describe('purchaseRankWithCoins (beli rank atomik)', () => {
+  // Rank hanya boleh NAIK (dicek di dalam kunci baris user), jadi batas kedua rank harus ada seperti di produksi.
+  beforeEach(async () => {
+    await resetDb(['rank_confession_limits']);
+    await q("INSERT INTO rank_confession_limits (`rank`, max_count, is_active) VALUES ('member', 1, 1), ('vip', 10, 1), ('gold', 20, 1)");
+  });
+
   it('saldo tepat harga: koin terpotong dan rank berubah', async () => {
     await EconomyRepo.addCoins(U, 10, 'referral_bonus', 'seed');
     expect(await EconomyRepo.purchaseRankWithCoins(U, 'vip', 10)).toBe(true);
@@ -198,6 +204,15 @@ describe('purchaseRankWithCoins (beli rank atomik)', () => {
     expect(await balanceOf()).toBe(0);
     expect(await txs('spend_rank_purchase')).toHaveLength(1);
     expect(await rankOf()).toBe('vip');
+  });
+
+  it('rank yang lebih rendah dari rank sekarang (mis. baru naik lewat webhook): ditolak, koin kembali, rank tetap', async () => {
+    await EconomyRepo.addCoins(U, 10, 'referral_bonus', 'seed');
+    await q("UPDATE users SET `rank` = 'gold' WHERE telegram_id = ?", [U]);
+    await expect(EconomyRepo.purchaseRankWithCoins(U, 'vip', 10)).rejects.toMatchObject({ code: 'RANK_NOT_CHANGED' });
+    expect(await balanceOf()).toBe(10);
+    expect(await rankOf()).toBe('gold');
+    expect(await txs('spend_rank_purchase')).toHaveLength(0);
   });
 
   it('harga pecahan: 0.5 + 0.4 cukup untuk rank seharga 0.9', async () => {

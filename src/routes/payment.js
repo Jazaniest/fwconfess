@@ -145,8 +145,13 @@ async function handleRankPurchase(bot, payload) {
             throw e;
         }
 
-        await UserRepo.updateUserRank(parseInt(userId), rank);
-        rankApplied = true;
+        // Hanya NAIK: link pembayaran lama untuk rank yang sama/lebih rendah tidak boleh menurunkan rank.
+        const { applied, currentRank } = await UserRepo.applyRankUpgrade(parseInt(userId), rank);
+        rankApplied = true; // keputusan sudah final (naik atau tidak): klaim transaksi dipertahankan
+        if (!applied) {
+            await notifyRankNotApplied(bot, { userId, rank, currentRank, price, transactionId: transaction_id });
+            return;
+        }
 
         // [BARU] Proses reward referral setelah pembelian rank pertama
         triggerReferralReward(parseInt(userId)).catch(e => console.error(`[REFERRAL_TRIGGER] Gagal memproses trigger referral: ${e.message}`));
@@ -163,6 +168,31 @@ async function handleRankPurchase(bot, payload) {
             await db.query('DELETE FROM `processed_payments` WHERE `transaction_id` = ?', [String(transaction_id)]).catch(() => {});
         }
     }
+}
+
+/**
+ * Pembayaran rank diterima tetapi rank tidak diubah (rank sekarang sama/lebih tinggi). Uang sudah masuk,
+ * jadi user dan admin diberi tahu dengan ID transaksi agar bisa diselesaikan manual (refund atau kompensasi).
+ * Gagal kirim ke satu pihak tidak membatalkan pihak lain.
+ */
+async function notifyRankNotApplied(bot, { userId, rank, currentRank, price, transactionId }) {
+    console.warn(`⚠️ [RANK] Pembayaran rank '${rank}' dari user ${userId} tidak diterapkan: rank sekarang '${currentRank}' (transaksi ${transactionId}).`);
+    const toUser =
+        `ℹ️ *Pembayaran Diterima, Rank Tidak Diubah*\n\n` +
+        `Pembayaran untuk rank *${inBoldLegacyMd(rank)}* sudah kami terima, tetapi rank kamu sekarang ` +
+        `(*${inBoldLegacyMd(currentRank)}*) sudah setara atau lebih tinggi, jadi rank tidak diubah.\n\n` +
+        `Admin sudah diberi tahu. Hubungi admin untuk penyelesaian dan sebutkan ID transaksi ini:\n\`${transactionId}\``;
+    const toAdmin =
+        `⚠️ *Pembayaran Rank Perlu Ditangani Manual*\n\n` +
+        `User: \`${userId}\`\nRank dibayar: *${inBoldLegacyMd(rank)}*\nRank sekarang: *${inBoldLegacyMd(currentRank)}*\n` +
+        `Nominal: *${formatRupiah(parseInt(price))}*\nTransaksi: \`${transactionId}\`\n\n` +
+        `Rank tidak diubah agar tidak turun. Silakan refund atau beri kompensasi.`;
+    const targets = [[userId, toUser]];
+    if (process.env.ADMIN_ID) targets.push([process.env.ADMIN_ID, toAdmin]);
+    await Promise.all(targets.map(([chatId, text]) =>
+        bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' })
+            .catch((err) => console.error(`❌ [RANK] Gagal mengirim pemberitahuan ke ${chatId}:`, err.message))
+    ));
 }
 
 /**

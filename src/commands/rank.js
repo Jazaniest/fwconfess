@@ -6,23 +6,15 @@ import * as RankLimitRepo from '../repositories/rank_confession_limits.repo.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
 import { configService } from '../services/config.service.js';
 import { triggerReferralReward } from '../services/referral.service.js';
+import { isUpgrade } from '../utils/rank-upgrade.js';
 
 async function getAvailableRanks() {
     const [rows] = await db.query('SELECT * FROM rank_confession_limits WHERE is_active = 1 AND `rank` != ? ORDER BY price_idr ASC', ['member']);
     return rows;
 }
 
-const LIMIT_FIELDS = ['max_count', 'hitme_max_count', 'showme_max_count'];
-
-/**
- * Rank target dianggap peningkatan jika melebihi rank sekarang di minimal satu batas
- * (menfess / hit me / show me). Rank yang sama atau lebih rendah di semua batas ditolak.
- * Rank sekarang tanpa baris di rank_confession_limits (mis. sudah dihapus) -> boleh.
- */
-export function isUpgrade(currentLimits, targetLimits) {
-    if (!currentLimits) return true;
-    return LIMIT_FIELDS.some(f => Number(targetLimits[f] ?? 0) > Number(currentLimits[f] ?? 0));
-}
+// Aturan "lebih tinggi" dipakai juga oleh webhook Rupiah dan transaksi DB, jadi tinggal di utils.
+export { isUpgrade };
 
 /** Tautan Trakteer untuk beli rank dengan Rupiah; null jika harga kosong atau TRAKTEER_URL tidak valid. */
 function buildRankPaymentUrl(rank, userId) {

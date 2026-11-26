@@ -3,6 +3,7 @@
  * Phase 2: extracted from commands/database.js
  */
 import { db } from '../services/db.js';
+import { isUpgrade } from '../utils/rank-upgrade.js';
 
 export async function getUserById(telegramId) {
   const [rows] = await db.query(
@@ -267,6 +268,48 @@ export async function decrementFreeMenfessBalance(telegramId, amount = 1) {
  * @param {string} options.rank - The name of the rank.
  * @param {string|null} [options.expiresAt=null] - The expiration date in ISO 8601 format.
  */
+/**
+ * Kunci baris user (FOR UPDATE) lalu cek apakah `rank` lebih tinggi dari rank sekarang (aturan `isUpgrade`),
+ * pada koneksi yang sudah berada di dalam transaksi. Karena dikunci, dua pembelian bersamaan (webhook Rupiah +
+ * koin) dibandingkan dengan rank terbaru dan tidak saling menurunkan. Pemanggil yang menerapkan rank
+ * (`assignRank`) pada koneksi yang sama sebelum commit.
+ * @returns {Promise<{upgrade: boolean, currentRank: string|null}>} currentRank = rank sekarang (null bila user tidak ada)
+ */
+export async function lockAndCheckRankUpgrade(connection, telegramId, rank) {
+  const [users] = await connection.query('SELECT `rank` FROM `users` WHERE `telegram_id` = ? FOR UPDATE', [telegramId]);
+  if (users.length !== 1) return { upgrade: false, currentRank: null };
+  const currentRank = users[0].rank || 'member';
+  if (currentRank === rank) return { upgrade: false, currentRank };
+
+  const [limits] = await connection.query(
+    'SELECT `rank`, `max_count`, `hitme_max_count`, `showme_max_count` FROM `rank_confession_limits` WHERE `rank` IN (?, ?)',
+    [currentRank, rank]
+  );
+  const target = limits.find((r) => r.rank === rank);
+  const current = limits.find((r) => r.rank === currentRank);
+  return { upgrade: Boolean(target) && isUpgrade(current, target), currentRank };
+}
+
+/**
+ * Naikkan rank HANYA bila lebih tinggi, dalam transaksinya sendiri (dipakai webhook pembelian rank Rupiah).
+ * @returns {Promise<{applied: boolean, currentRank: string|null}>}
+ */
+export async function applyRankUpgrade(telegramId, rank) {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const { upgrade, currentRank } = await lockAndCheckRankUpgrade(connection, telegramId, rank);
+    if (upgrade) await assignRank({ userId: telegramId, rank }, connection);
+    await connection.commit();
+    return { applied: upgrade, currentRank };
+  } catch (err) {
+    await connection.rollback().catch(() => {});
+    throw err;
+  } finally {
+    connection.release();
+  }
+}
+
 export async function assignRank({ userId, rank }, connection = db) {
   await connection.query(
     `UPDATE \`users\` SET \`rank\` = ? WHERE \`telegram_id\` = ?`,
