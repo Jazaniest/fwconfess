@@ -96,12 +96,18 @@ describe('bootstrap: createApp', () => {
     });
 
     it('webhook Telegram dipasang pada path-nya dan tidak butuh CSRF', async () => {
-      const hook = vi.fn((req, res) => res.status(200).send('ok-tg'));
-      const app = makeApp({ telegramWebhook: hook, telegramWebhookPath: '/telegraf/rahasia123' });
+      // Seperti Telegraf asli: middleware mencocokkan path PENUH dengan req.url sendiri, selain itu next().
+      const handled = vi.fn();
+      const hook = (req, res, next) => {
+        if (req.method !== 'POST' || req.url !== '/telegraf/rahasia123') return next();
+        handled();
+        return res.status(200).send('ok-tg');
+      };
+      const app = makeApp({ telegramWebhook: hook });
       const res = await request(app).post('/telegraf/rahasia123').send({ update_id: 1 });
       expect(res.status).toBe(200);
       expect(res.text).toBe('ok-tg');
-      expect(hook).toHaveBeenCalledTimes(1);
+      expect(handled).toHaveBeenCalledTimes(1);
       expect((await request(app).post('/telegraf/salah').send({})).status).toBe(404);
     });
   });

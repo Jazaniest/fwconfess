@@ -16,6 +16,13 @@ let bot;
 let server;
 
 /**
+ * Jenis update yang diminta dari Telegram. WAJIB dikirim eksplisit: tanpa daftar ini Telegram memakai daftar yang
+ * tersimpan dari pemanggilan lama (setWebhook/getUpdates sebelumnya), yang bisa tidak memuat callback_query sehingga
+ * semua klik tombol hilang. message = teks/command (chat pribadi + grup diskusi), callback_query = klik tombol.
+ */
+export const BOT_ALLOWED_UPDATES = ['message', 'edited_message', 'callback_query'];
+
+/**
  * Jalankan aplikasi: bot Telegram + server HTTP (webhook, panel admin web).
  * Tidak berjalan otomatis saat di-import (agar bisa dites); `npm start` menjalankannya langsung.
  * @param {object} [opts]
@@ -35,10 +42,12 @@ export async function main({ listen = process.env.NODE_ENV !== 'test', env = pro
   if (webhookMode) {
     if (!env.BOT_WEBHOOK_URL) throw new Error('BOT_WEBHOOK_URL is required for webhook mode.');
     telegramWebhookPath = `/telegraf/${bot.secretPathComponent()}`;
-    if (listen) telegramWebhook = await bot.createWebhook({ domain: env.BOT_WEBHOOK_URL, path: telegramWebhookPath });
+    if (listen) {
+      telegramWebhook = await bot.createWebhook({ domain: env.BOT_WEBHOOK_URL, path: telegramWebhookPath, allowed_updates: BOT_ALLOWED_UPDATES });
+    }
   }
 
-  const app = createApp({ bot, telegramWebhook, telegramWebhookPath, env });
+  const app = createApp({ bot, telegramWebhook, env });
 
   if (listen) {
     const port = env.PORT || 3000;
@@ -53,7 +62,7 @@ export async function main({ listen = process.env.NODE_ENV !== 'test', env = pro
       logger.info('🤖 Bot running in WEBHOOK mode.', { source: 'app' }); // path webhook memuat secret: tidak dicetak
     } else {
       // launch() baru selesai saat bot berhenti; onLaunch dipanggil begitu polling mulai.
-      bot.launch(() => logger.info('🤖 Bot running in POLLING mode.', { source: 'app' })).catch(async (err) => {
+      bot.launch({ allowedUpdates: BOT_ALLOWED_UPDATES }, () => logger.info('🤖 Bot running in POLLING mode.', { source: 'app' })).catch(async (err) => {
         logger.fatal('Polling berhenti', { source: 'process', err });
         await flushLogs(2000);
         process.exit(1);

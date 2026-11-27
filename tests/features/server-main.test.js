@@ -14,7 +14,7 @@ const fakeBot = {
 
 vi.mock('../../src/bot.js', () => ({ startBot: vi.fn(async () => fakeBot) }));
 
-const { main } = await import('../../server.js');
+const { main, BOT_ALLOWED_UPDATES } = await import('../../server.js');
 const { startBot } = await import('../../src/bot.js');
 const { closeDb } = await import('../helpers/db.js');
 
@@ -30,8 +30,14 @@ describe('server.js main()', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    fakeBot.launch.mockReset().mockImplementation((cb) => { cb?.(); return new Promise(() => {}); }); // seperti Telegraf: tidak selesai sampai stop
-    fakeBot.createWebhook.mockReset().mockImplementation(async () => (req, res) => res.status(200).send('hook-ok'));
+    // Signature Telegraf: launch(config?, onLaunch?) atau launch(onLaunch); tidak selesai sampai stop.
+    fakeBot.launch.mockReset().mockImplementation((config, onLaunch) => {
+      (typeof config === 'function' ? config : onLaunch)?.();
+      return new Promise(() => {});
+    });
+    // Seperti Telegraf asli: mencocokkan path penuh dengan req.url sendiri, selain itu next().
+    fakeBot.createWebhook.mockReset().mockImplementation(async ({ path }) => (req, res, next) =>
+      (req.method === 'POST' && req.url === path ? res.status(200).send('hook-ok') : next()));
     startBot.mockClear();
   });
   afterEach(async () => {
@@ -60,14 +66,17 @@ describe('server.js main()', () => {
     expect(result.server.listening).toBe(true);
     expect((await request(result.server).get('/')).text).toMatch(/alive/);
     expect(fakeBot.launch).toHaveBeenCalledTimes(1);
-    expect(typeof fakeBot.launch.mock.calls[0][0]).toBe('function');
+    // allowed_updates dikirim eksplisit: Telegram MENYIMPAN daftar lama bila tidak dikirim (klik tombol bisa hilang)
+    expect(fakeBot.launch.mock.calls[0][0]).toEqual({ allowedUpdates: BOT_ALLOWED_UPDATES });
+    expect(typeof fakeBot.launch.mock.calls[0][1]).toBe('function');
     expect(fakeBot.createWebhook).not.toHaveBeenCalled();
     expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/POLLING/));
   });
 
   it('mode webhook: createWebhook(domain, path rahasia) dipasang pada app; bot.launch TIDAK dipanggil', async () => {
     const result = track(await main({ listen: true, env: baseEnv({ BOT_MODE: 'webhook', BOT_WEBHOOK_URL: 'https://bot.contoh.id' }) }));
-    expect(fakeBot.createWebhook).toHaveBeenCalledWith({ domain: 'https://bot.contoh.id', path: '/telegraf/rahasia123' });
+    expect(fakeBot.createWebhook).toHaveBeenCalledWith({ domain: 'https://bot.contoh.id', path: '/telegraf/rahasia123', allowed_updates: BOT_ALLOWED_UPDATES });
+    expect(BOT_ALLOWED_UPDATES).toEqual(expect.arrayContaining(['message', 'callback_query']));
     expect(fakeBot.launch).not.toHaveBeenCalled();
     const ok = await request(result.server).post('/telegraf/rahasia123').send({ update_id: 1 });
     expect(ok.status).toBe(200);

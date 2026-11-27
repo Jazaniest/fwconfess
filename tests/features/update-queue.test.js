@@ -82,12 +82,16 @@ describe('serializeUpdatesPerUser', () => {
     expect(onError.mock.calls[0][0].message).toBe('gagal 1');
   });
 
-  it('webhookResponse tidak diteruskan (respons HTTP sudah dikirim sebelum handler selesai)', async () => {
+  it('webhookResponse ditutup segera dan tidak diteruskan ke handler (respons HTTP selesai sebelum handler)', async () => {
     const { bot, log } = fakeBot();
     serializeUpdatesPerUser(bot);
-    await bot.handleUpdate(msg(1, 1), { fake: 'res' });
+    const res = { writableEnded: false, end: vi.fn(function end() { this.writableEnded = true; }) };
+    await bot.handleUpdate(msg(1, 1), res);
+    expect(res.end).toHaveBeenCalledTimes(1); // sebelum handler selesai
     await bot.drainUpdates(1000);
     expect(log[0]).toEqual(['start', 1, undefined]);
+    // respons tanpa end() (bukan objek HTTP) tidak membuat handleUpdate melempar
+    await expect(bot.handleUpdate(msg(2, 1), { fake: 'res' })).resolves.toBeUndefined();
   });
 
   it('update tanpa pengirim (channel_post) diproses langsung, tanpa antre', async () => {

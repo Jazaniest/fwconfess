@@ -46,7 +46,11 @@ export function serializeUpdatesPerUser(bot, {
     // webhookResponse sengaja tidak diteruskan: respons HTTP webhook sudah selesai sebelum handler selesai
     Promise.resolve().then(() => original(update)).catch((err) => { onError(err, update); });
 
-  bot.handleUpdate = (update /* , webhookResponse diabaikan */) => {
+  bot.handleUpdate = (update, webhookResponse) => {
+    // Mode webhook: jawab Telegram SEKARANG (200), handler berjalan di antrean. Fungsi asli Telegraf yang biasanya
+    // menutup respons ini tidak menerimanya (lihat run), jadi tanpa baris ini request Telegram menggantung sampai
+    // timeout dan update dikirim ulang terus.
+    if (typeof webhookResponse?.end === 'function' && !webhookResponse.writableEnded) webhookResponse.end();
     const key = updateUserKey(update);
     if (key === null) {
       const p = run(update).finally(() => loose.delete(p));

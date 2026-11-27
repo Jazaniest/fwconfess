@@ -100,7 +100,14 @@ DirectAdmin → **Setup Node.js App** → **Create Application**:
 | Application startup file | `app.cjs` |
 | Environment variables | kosongkan (pakai `.env`). Bila diisi, nilai di panel MENANG atas `.env` |
 
-Klik **Create**. Di bagian atas halaman aplikasi, panel menampilkan perintah untuk **masuk ke virtual environment**,
+Klik **Create**. Lalu **hapus `index.html` bawaan DirectAdmin** dari `public_html` (LiteSpeed menampilkan file statis
+lebih dulu, sehingga request tidak pernah sampai ke bot):
+```bash
+mv ~/domains/bot.albagani.com/public_html/index.html ~/index-bot-lama.html
+ls -la ~/domains/bot.albagani.com/public_html     # sisa: .htaccess (tulisan panel) dan cgi-bin
+```
+
+Di bagian atas halaman aplikasi, panel menampilkan perintah untuk **masuk ke virtual environment**,
 kira-kira:
 ```bash
 source /home/albagani/nodevenv/domains/bot.albagani.com/fwb-confess/22/bin/activate && cd /home/albagani/domains/bot.albagani.com/fwb-confess
@@ -144,7 +151,7 @@ Nilai yang **harus** seperti ini di hosting:
 |---|---|---|
 | `BOT_MODE` | `webhook` | polling mati setiap proses dimatikan Passenger |
 | `BOT_WEBHOOK_URL` | `https://bot.albagani.com` | alamat webhook Telegram |
-| `APP_URL` | `https://bot.albagani.com` **tanpa `/` di akhir** | dicocokkan PERSIS dengan header `Origin` browser; dengan `/` di akhir, login panel admin ditolak 403 "Forbidden" |
+| `APP_URL` | `https://bot.albagani.com` | dipakai untuk tautan "Detail" di peringatan log Telegram. (Versi sebelum 2026-11-27 juga mencocokkannya PERSIS dengan header `Origin`: dengan `/` di akhir, login admin ditolak "Forbidden") |
 | `TRUST_PROXY` | `1` | bot di belakang web server hosting; pembatas login admin memakai IP asli |
 | `BOT_TRACE` | kosong | hanya untuk diagnosis lag |
 | `LOG_LEVEL` | kosong (= `info`) | `debug` hanya sementara |
@@ -191,12 +198,23 @@ juga koreksi di STATUS.md bagian **D** (`donations.total_amount`).
 1. Panel → aplikasi → **Restart** (atau **Start**).
 2. Buka `https://bot.albagani.com/` → harus tampil `✅ Bot server is alive!`. Request ini menyalakan bot dan
    mendaftarkan webhook ke Telegram.
-3. Cek webhook (token tidak tersimpan di riwayat shell):
+3. Cek webhook (token diambil dari `.env`, tidak tampil dan tidak tersimpan di riwayat shell):
    ```bash
-   read -rs T; curl -s "https://api.telegram.org/bot$T/getWebhookInfo"; unset T; echo
+   cd $APP
+   T=$(grep '^BOT_TOKEN=' .env | cut -d= -f2- | tr -d "\"' "); curl -s "https://api.telegram.org/bot$T/getWebhookInfo"; unset T; echo
    ```
-   Tempel token lalu Enter. Benar bila `"url":"https://bot.albagani.com/telegraf/..."`, `pending_update_count`
-   kecil, dan tidak ada `last_error_message`.
+   Benar bila:
+   - `"url":"https://bot.albagani.com/telegraf/..."`
+   - `"allowed_updates"` memuat **`"callback_query"`** (tanpa itu semua klik tombol tidak sampai ke bot)
+   - `pending_update_count` kecil, dan tidak ada `last_error_message`
+
+   Bila `callback_query` tidak ada (daftar lama yang tersimpan di Telegram), perbaiki sekali dengan:
+   ```bash
+   cd $APP
+   T=$(grep '^BOT_TOKEN=' .env | cut -d= -f2- | tr -d "\"' "); U=$(curl -s "https://api.telegram.org/bot$T/getWebhookInfo" | grep -o '"url":"[^"]*"' | cut -d'"' -f4); curl -s "https://api.telegram.org/bot$T/setWebhook" --data-urlencode "url=$U" --data-urlencode 'allowed_updates=["message","edited_message","callback_query"]'; unset T U; echo
+   ```
+   Harus menjawab `{"ok":true,...}`. Kode versi terbaru mengirim daftar ini sendiri setiap start (`BOT_ALLOWED_UPDATES`
+   di `server.js`).
 4. Kirim `/start` ke bot.
 
 ## 9. Cron keep-alive (wajib)
@@ -248,8 +266,14 @@ File yang dihapus di versi baru tidak ikut terhapus oleh Extract; hapus manual b
 | `invalid ELF header` / error `bcrypt` | sama: `node_modules` dari Windows. Seperti baris di atas |
 | Halaman 503 / "Web application could not be started" | lihat log aplikasi di panel. Paling sering: `.env` bermasalah (`npm run env:check`), DB salah, atau startup file bukan `app.cjs` |
 | `ERR_REQUIRE_ESM` / `Cannot use import statement outside a module` | startup file masih `server.js`; ganti ke `app.cjs` |
-| Login admin web: "Forbidden" | `APP_URL` memakai `/` di akhir atau domainnya beda. Isi persis `https://bot.albagani.com`, restart |
+| Login admin web: "Forbidden" | `src/app.js` versi lama (CORS mencocokkan `Origin` persis dengan `APP_URL`). Upload `src/app.js` terbaru + Restart; sementara itu isi `APP_URL=https://bot.albagani.com` tanpa `/` |
+| Login admin web: "Form tampered with" | token CSRF kedaluwarsa (halaman login dibuka terlalu lama / cookie diblokir). Muat ulang halaman login lalu coba lagi |
 | Login admin: "Terlalu banyak percobaan" untuk semua orang | `TRUST_PROXY` belum `1` |
+| `https://bot.albagani.com/` kosong / halaman HTML "bot.albagani.com", bukan "Bot server is alive" | `index.html` bawaan DirectAdmin masih di `public_html` (langkah 4) |
+| Bot diam total; `getWebhookInfo`: `"last_error_message":"Wrong response from the webhook: 404 Not Found"` | versi lama `src/app.js` memasang webhook dengan path mount (Express membuang path, Telegraf tidak menemukan path rahasianya). Upload `src/app.js` + `server.js` terbaru, Restart, buka `https://bot.albagani.com/` sekali; update yang tertahan dikirim ulang Telegram |
+| `getWebhookInfo`: `Read timeout expired` / `curl -X POST` ke URL webhook menggantung | versi lama `src/utils/update-queue.js` tidak menutup respons webhook. Upload versi terbaru, Restart |
+| Uang masuk di Trakteer, bot tidak membalas / rank tidak berubah | cek `app_logs`: tanpa log `[PAYMENT]`/`[RANK]` sama sekali = Trakteer tidak mengirim ke server ini. Dashboard Trakteer → Integrasi → Webhook: URL `https://bot.albagani.com/payment/webhook`, token = `TRAKTEER_WEBHOOK_SECRET`. Pembayaran yang terlewat diproses ulang dengan `curl` tiruan memakai `transaction_id`/pesan/nominal asli (lihat STATUS.md "Hosting") |
+| `/start` dijawab tetapi tombol tidak merespons | `allowed_updates` webhook tidak memuat `callback_query` (langkah 8.3) |
 | Bot tidak menjawab | `getWebhookInfo` (langkah 8.3): `last_error_message` menjelaskan. Pastikan `BOT_MODE=webhook`. Buka `https://bot.albagani.com/` sekali untuk menyalakan proses |
 | `409 Conflict ... webhook is active` di komputer lokal | bot lokal (polling) bentrok dengan hosting; jangan jalankan keduanya |
 | Reset mingguan tidak terjadi / terjadi dua kali | tidak terjadi: cron keep-alive belum dipasang. Dua kali: Passenger menyalakan > 1 proses (jarang untuk bot kecil; batasnya hanya bisa diatur hosting) |

@@ -19,22 +19,37 @@ import { logger } from './services/logger.js';
 
 const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 
-/** Origin lintas-situs yang boleh memanggil server ini lewat browser. */
-export function isAllowedOrigin(origin, env = process.env) {
-  if (!origin) return true; // bukan request browser lintas-situs (Trakteer, curl, dll.)
-  const allowed = [env.APP_URL, 'https://jzx.albagani.com'].filter(Boolean);
-  return allowed.includes(origin) || origin.endsWith('.ngrok-free.app');
+const stripSlash = (s) => String(s).replace(/\/+$/, '');
+
+/**
+ * Origin yang boleh memanggil server ini lewat browser.
+ * - tanpa Origin: bukan request browser lintas-situs (Trakteer, curl, dll.)
+ * - sama dengan host request (`host` = header Host): panel admin di domainnya sendiri. Browser mengirim Origin pada
+ *   POST form sama-origin (login admin), jadi ini tidak boleh bergantung pada APP_URL.
+ * - APP_URL (boleh berakhiran "/"), situs iklan, ngrok.
+ */
+export function isAllowedOrigin(origin, env = process.env, host = undefined) {
+  if (!origin) return true;
+  if (host) {
+    try {
+      if (new URL(origin).host === String(host).toLowerCase()) return true;
+    } catch {
+      return false; // Origin rusak / "null"
+    }
+  }
+  const allowed = [env.APP_URL, 'https://jzx.albagani.com'].filter(Boolean).map(stripSlash);
+  return allowed.includes(stripSlash(origin)) || origin.endsWith('.ngrok-free.app');
 }
 
 /**
  * @param {object} opts
  * @param {import('telegraf').Telegraf} [opts.bot]  dibutuhkan untuk route webhook (/payment, /webhook)
- * @param {Function} [opts.telegramWebhook]  middleware webhook Telegraf (mode webhook), dipasang di path-nya
- * @param {string} [opts.telegramWebhookPath]
+ * @param {Function} [opts.telegramWebhook]  middleware webhook Telegraf (mode webhook); mencocokkan path rahasianya
+ *   sendiri, jadi dipasang tanpa path mount
  * @param {object} [opts.env]
  * @param {object} [opts.sessionStore]  store express-session (default: MySQL, tabel bot_sessions)
  */
-export function createApp({ bot, telegramWebhook, telegramWebhookPath, env = process.env, sessionStore = createWebSessionStore() } = {}) {
+export function createApp({ bot, telegramWebhook, env = process.env, sessionStore = createWebSessionStore() } = {}) {
   const app = express();
   app.disable('x-powered-by');
   if (env.TRUST_PROXY) {
@@ -42,13 +57,12 @@ export function createApp({ bot, telegramWebhook, telegramWebhookPath, env = pro
     app.set('trust proxy', /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : env.TRUST_PROXY);
   }
 
-  app.use(cors({
-    origin(origin, callback) {
-      if (isAllowedOrigin(origin, env)) return callback(null, true);
-      const err = new Error('Not allowed by CORS');
-      err.status = 403;
-      return callback(err);
-    },
+  // Delegasi per request: butuh header Host untuk mengenali request sama-origin.
+  app.use(cors((req, callback) => {
+    if (isAllowedOrigin(req.get('origin'), env, req.get('host'))) return callback(null, { origin: true });
+    const err = new Error('Not allowed by CORS');
+    err.status = 403;
+    return callback(err);
   }));
   app.use(expressLayouts);
   app.set('layout', 'layout');
@@ -60,7 +74,10 @@ export function createApp({ bot, telegramWebhook, telegramWebhookPath, env = pro
 
   // Route yang dipanggil mesin (tanpa session & CSRF), dipasang SEBELUM body parser global: router
   // memverifikasi secret sebelum body diparse dan menjawab 400 sendiri untuk JSON rusak.
-  if (telegramWebhook) app.use(telegramWebhookPath || '/telegraf', telegramWebhook);
+  // Webhook Telegraf dipasang TANPA path mount: Telegraf sendiri mencocokkan path rahasia penuh dengan req.url, dan
+  // app.use(path, ...) membuat Express membuang path itu dari req.url (semua update dijawab 404).
+  // Request yang path-nya tidak cocok diteruskan Telegraf ke middleware berikutnya.
+  if (telegramWebhook) app.use(telegramWebhook);
   if (bot) {
     app.use('/payment', createPaymentRouter(bot, env.TRAKTEER_WEBHOOK_SECRET || ''));
     app.use('/webhook', createAdWebhookRouter(bot));
