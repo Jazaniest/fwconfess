@@ -35,6 +35,7 @@ import {
   handleAdminRankToggleOne, handleAdminRankSetLimit,
   handleAdminPromoteUser, handleAdminDoPromote, handleAdminRankPrices, handleAdminRankEditPrice, handleAdminRankEditEmoji,
   handleAdminReferralSettings, handleAdminReferralToggle, handleAdminRefRewardsPublic,
+  handleAdminRefMinRank, handleAdminRefSetMinRank,
   handleAdminRefEditPublicReward, handleAdminRefRewardCoFounder, handleAdminManageCoFounder,
   handleAdminAddCoFounder, handleAdminRemoveCoFounder,
   handleFeatureFlagsMenu, handleToggleMaintenance, handleToggleFeature,
@@ -177,6 +178,8 @@ export default function adminPanel(bot, targetChannelId) {
       await ctx.answerCbQuery(`Fitur referral ${newValue === '1' ? 'diaktifkan' : 'dinonaktifkan'}`);
       await handleAdminReferralSettings(ctx);
   });
+  bot.action('admin_ref_min_rank', adminMiddleware, handleAdminRefMinRank);
+  bot.action(/^admin_ref_min_rank_set_(.+)$/, adminMiddleware, (ctx) => handleAdminRefSetMinRank(ctx, ctx.match[1]));
   bot.action('admin_ref_rewards_public', adminMiddleware, handleAdminRefRewardsPublic);
   bot.action(/^admin_ref_edit_public_(\d)$/, adminMiddleware, (ctx) => handleAdminRefEditPublicReward(ctx, parseInt(ctx.match[1]), adminInput(ctx)));
   bot.action('admin_ref_reward_cofounder', adminMiddleware, (ctx) => handleAdminRefRewardCoFounder(ctx, adminInput(ctx)));

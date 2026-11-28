@@ -6,7 +6,7 @@ import * as UserRepo from '../repositories/user.repo.js';
 import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
 import { escLegacyMd as mdEscape, inBoldLegacyMd } from '../utils/formatters.js';
-import { buildReferralLink, canUseReferral } from '../utils/referral-link.js';
+import { buildReferralLink, canUseReferral, getReferralMinRank } from '../utils/referral-link.js';
 
 import { isEditingOrigin, setEditingOrigin, clearOriginEdit, startFlow } from '../utils/flow-state.js';
 
@@ -77,7 +77,7 @@ export async function showProfile(ctx, isEdit = false) {
   // isFeatureEnabled menambah awalan/akhiran sendiri: 'referral' -> feature_referral_enabled (kunci yang ditulis
   // panel admin). Dulu 'referral_enabled' -> feature_referral_enabled_enabled: bagian ini tidak pernah tampil.
   if (configService.isFeatureEnabled('referral')) {
-    const canRefer = canUseReferral(userProfile.rank);
+    const canRefer = await canUseReferral(userProfile.rank);
 
     profileText += `\n\n🤝 *Referral*:\n`;
     if (canRefer) {
@@ -86,7 +86,8 @@ export async function showProfile(ctx, isEdit = false) {
       profileText += `Ajak teman menggunakan link ini dan dapatkan hadiah!\n${referralLink}\n` +
         `Cara kerja & hadiahnya: /ajakteman`;
     } else {
-      profileText += `Upgrade rank kamu dari *Member* untuk bisa menggunakan fitur referral!`;
+      profileText += `Fitur referral khusus rank *${inBoldLegacyMd(getReferralMinRank())}* ke atas. ` +
+        `Upgrade rank kamu untuk bisa mengajak teman!`;
     }
   }
 

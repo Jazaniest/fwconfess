@@ -239,6 +239,37 @@ describe('panel admin bot', () => {
       expect(last(bot)).toMatch(/Level 2/);
     });
 
+    it('rank minimum referral: menu menampilkan bawaan gold, pilihan urut harga, simpan ke DB + cache', async () => {
+      await db.query("INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('gold', 9, 1, 25000)");
+      const bot = buildBot();
+      await click(bot, 'admin_referral_settings');
+      expect(last(bot)).toMatch(/Rank minimum: gold/);
+      await click(bot, 'admin_ref_min_rank');
+      const opts = bot.calls.filter((c) => c.method === 'editMessageText').at(-1).payload.reply_markup.inline_keyboard.flat();
+      expect(opts.map((b) => b.callback_data)).toEqual([
+        'admin_ref_min_rank_set_member', 'admin_ref_min_rank_set_vip', 'admin_ref_min_rank_set_gold', 'admin_referral_settings',
+      ]);
+      expect(opts.find((b) => b.callback_data === 'admin_ref_min_rank_set_gold').text).toMatch(/✅/);
+      await click(bot, 'admin_ref_min_rank_set_vip');
+      expect(await cfg('referral_min_rank')).toBe('vip');
+      expect(configService.get('referral_min_rank')).toBe('vip');
+      expect(last(bot)).toMatch(/Rank minimum: vip/);
+    });
+
+    it('rank minimum referral tidak ada di daftar rank (bawaan gold belum dibuat): peringatan di menu', async () => {
+      const bot = buildBot();
+      await click(bot, 'admin_referral_settings');
+      expect(last(bot)).toMatch(/tidak ada di daftar rank/);
+    });
+
+    it('rank minimum referral: rank yang tidak ada ditolak, nilai lama tetap', async () => {
+      const bot = buildBot();
+      await click(bot, 'admin_ref_min_rank_set_palsu');
+      expect(await cfg('referral_min_rank')).toBeUndefined();
+      const ans = bot.callsTo('answerCallbackQuery').at(-1).payload;
+      expect(ans.text).toMatch(/tidak ditemukan/);
+    });
+
     it('reward co-founder disimpan di bot_config', async () => {
       const bot = buildBot();
       await click(bot, 'admin_ref_reward_cofounder');

@@ -4,7 +4,8 @@
 import { Database } from '../../commands/database.js';
 import { db } from '../../services/db.js';
 import { configService } from '../../services/config.service.js';
-import { getRankEmoji } from '../../utils/formatters.js';
+import { getRankEmoji, escLegacyMd } from '../../utils/formatters.js';
+import { getReferralMinRank, getRanksByTier, ALL_RANKS_ALLOWED, REFERRAL_MIN_RANK_KEY } from '../../utils/referral-link.js';
 
 // Beberapa menu dipanggil dari tombol (callback) ATAU setelah admin mengetik teks: pakai edit bila dari tombol,
 // reply bila dari pesan teks (answerCbQuery/editMessageText gagal di update teks).
@@ -451,9 +452,15 @@ export async function handleAdminAdSetLimit(ctx, adminInputState) {
 export async function handleAdminReferralSettings(ctx) {
   const isEnabled = await Database.getConfig('feature_referral_enabled', '0') === '1';
 
-  const text = `🤝 *Pengaturan Referral*\n\nStatus saat ini: *${isEnabled ? '✅ AKTIF' : '❌ NONAKTIF'}*`;
+  const minRank = getReferralMinRank();
+  const minRankMissing = minRank !== ALL_RANKS_ALLOWED &&
+    !(await getRanksByTier()).some((r) => String(r.rank).toLowerCase() === minRank);
+  const text = `🤝 *Pengaturan Referral*\n\nStatus saat ini: *${isEnabled ? '✅ AKTIF' : '❌ NONAKTIF'}*\n` +
+    `Rank minimum: ${escLegacyMd(minRank)}${minRank === ALL_RANKS_ALLOWED ? ' (semua rank boleh)' : ' ke atas'}` +
+    (minRankMissing ? '\n⚠️ Rank ini tidak ada di daftar rank: tidak ada yang bisa mengajak teman. Ubah rank minimum.' : '');
   const buttons = [
     [{ text: isEnabled ? '🔴 Nonaktifkan Fitur' : '🟢 Aktifkan Fitur', callback_data: 'admin_ref_toggle_feature' }],
+    [{ text: '🎖 Ubah Rank Minimum', callback_data: 'admin_ref_min_rank' }],
     [{ text: '💰 Ubah Reward Publik', callback_data: 'admin_ref_rewards_public' }],
     [{ text: '👑 Ubah Reward Co-founder', callback_data: 'admin_ref_reward_cofounder' }],
     [{ text: '👥 Kelola Co-founder', callback_data: 'admin_ref_manage_cofounder' }],
@@ -464,6 +471,35 @@ export async function handleAdminReferralSettings(ctx) {
     parse_mode: 'Markdown',
     reply_markup: { inline_keyboard: buttons }
   });
+}
+
+
+/** Pilih rank minimum yang boleh mengajak teman (bot_config referral_min_rank). */
+export async function handleAdminRefMinRank(ctx) {
+  const current = getReferralMinRank();
+  const rows = await getRanksByTier();
+  const text = '🎖 *Rank Minimum Referral*\n\n' +
+    'Pengguna dengan rank ini atau yang lebih tinggi boleh membagikan link undangan. ' +
+    'Tingkat rank diurutkan dari harga Rupiah (sama dengan menu Upgrade Rank). Pilih *member* agar semua rank boleh.';
+  const buttons = rows.map((r) => {
+    const name = String(r.rank).toLowerCase();
+    const label = `${name === current ? '✅ ' : ''}${getRankEmoji(name)} ${name} - Rp ${Number(r.price_idr ?? 0).toLocaleString('id-ID')}`;
+    return [{ text: label, callback_data: `admin_ref_min_rank_set_${name}` }];
+  });
+  buttons.push([{ text: '⬅️ Kembali', callback_data: 'admin_referral_settings' }]);
+  await show(ctx, text, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: buttons } });
+}
+
+export async function handleAdminRefSetMinRank(ctx, rank) {
+  const name = String(rank).trim().toLowerCase();
+  const rows = await Database.getAllRankLimits();
+  if (!rows.some((r) => String(r.rank).toLowerCase() === name)) {
+    await ctx.answerCbQuery(`Rank "${name}" tidak ditemukan.`, { show_alert: true });
+    return;
+  }
+  await configService.set(REFERRAL_MIN_RANK_KEY, name);
+  await ctx.answerCbQuery(`Rank minimum referral: ${name}`);
+  await handleAdminReferralSettings(ctx);
 }
 
 export async function handleAdminReferralToggle(ctx) {

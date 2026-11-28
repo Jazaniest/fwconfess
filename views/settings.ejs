@@ -29,6 +29,20 @@
                 <% }) %>
             </div>
         </div>
+
+        <!-- Referral: rank minimum yang boleh mengajak teman -->
+        <div class="bg-white p-4 rounded-lg shadow">
+            <h2 class="text-lg font-semibold mb-2">Referral: Rank Minimum</h2>
+            <label for="referral_min_rank" class="block text-sm text-gray-700 mb-1">Rank ini dan yang lebih tinggi boleh membagikan link undangan. Tingkat rank diurutkan dari harga Rupiah (sama dengan menu Upgrade Rank). Pilih <strong>member</strong> agar semua rank boleh.</label>
+            <select name="referral_min_rank" id="referral_min_rank" class="border rounded p-2 text-sm">
+                <% referralRanks.forEach(r => { const name = String(r.rank).toLowerCase(); %>
+                    <option value="<%= name %>"<%= name === referralMinRank ? ' selected' : '' %>><%= name %> (Rp <%= Number(r.price_idr || 0).toLocaleString('id-ID') %>)</option>
+                <% }) %>
+            </select>
+            <% if (!referralRanks.some(r => String(r.rank).toLowerCase() === referralMinRank) && referralMinRank !== 'member') { %>
+                <p class="mt-2 text-sm text-red-600">Rank minimum saat ini (<%= referralMinRank %>) tidak ada di daftar rank: tidak ada pengguna yang bisa mengajak teman. Pilih rank lalu simpan.</p>
+            <% } %>
+        </div>
     </div>
 
     <div class="mt-6">

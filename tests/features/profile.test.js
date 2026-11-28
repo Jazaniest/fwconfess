@@ -21,10 +21,11 @@ const TABLES = [
 
 const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const userRow = async (id = U) => (await q('SELECT * FROM users WHERE telegram_id = ?', [id]))[0];
-// Nama saklar persis seperti yang ditulis panel admin (bot & web): feature_referral_enabled,
-// feature_referral_rank_restriction_enabled. Dulu test ini menulis feature_referral_enabled_enabled (ikut salah
-// seperti kodenya), sehingga link referral tidak pernah tampil di produksi tanpa ketahuan.
-const FLAGS = ['referral', 'referral_rank_restriction'];
+// Nama saklar persis seperti yang ditulis panel admin (bot & web): feature_referral_enabled. Dulu test ini menulis
+// feature_referral_enabled_enabled (ikut salah seperti kodenya), sehingga link referral tidak pernah tampil di
+// produksi tanpa ketahuan. Siapa yang boleh mengajak: bot_config referral_min_rank (tingkat = price_idr).
+const FLAGS = ['referral'];
+const setMinRank = (rank) => configService.set('referral_min_rank', rank);
 const setFlag = (name, on) => configService.set(`feature_${name}_enabled`, on ? '1' : '0');
 
 function buildBot(opts = {}) {
@@ -52,9 +53,10 @@ describe('fitur profil + privasi', () => {
     await resetDb(TABLES);
     await configService.init();
     for (const f of FLAGS) await setFlag(f, false);
+    await setMinRank('member');
     await db.query(
-      `INSERT INTO rank_confession_limits (\`rank\`, max_count, is_active, hitme_max_count, showme_max_count) VALUES
-       ('member', 3, 1, 2, 1), ('vip', 8, 1, 6, 5)`
+      `INSERT INTO rank_confession_limits (\`rank\`, max_count, is_active, hitme_max_count, showme_max_count, price_idr) VALUES
+       ('member', 3, 1, 2, 1, 0), ('vip', 8, 1, 6, 5, 10000), ('gold', 10, 1, 8, 6, 25000), ('platinum', 12, 1, 9, 7, 50000)`
     );
     await seedUser({ telegram_id: U, username: 'lama', gender: 'male', origin: 'Bandung', rank: 'member' });
   });
@@ -165,7 +167,7 @@ describe('fitur profil + privasi', () => {
         expect(lastSent(bot).text).not.toMatch(/Referral/);
       });
 
-      it('aktif tanpa pembatasan rank: link referral berisi user id', async () => {
+      it('aktif, rank minimum member (semua boleh): link referral berisi user id', async () => {
         await setFlag('referral', true);
         const bot = buildBot();
         await profileCmd(bot);
@@ -182,19 +184,20 @@ describe('fitur profil + privasi', () => {
         expect(lastSent(bot).text).toMatch(/Referral/);
       });
 
-      it('aktif + pembatasan rank + rank member: diminta upgrade, tanpa link', async () => {
+      it.each(['member', 'vip'])('rank minimum gold + rank %s: diminta upgrade ke gold, tanpa link', async (rank) => {
         await setFlag('referral', true);
-        await setFlag('referral_rank_restriction', true);
+        await setMinRank('gold');
+        await db.query('UPDATE users SET `rank` = ? WHERE telegram_id = ?', [rank, U]);
         const bot = buildBot();
         await profileCmd(bot);
-        expect(lastSent(bot).text).toMatch(/Upgrade rank kamu/);
+        expect(renderLegacyMarkdown(lastSent(bot).text)).toMatch(/khusus rank gold ke atas/);
         expect(lastSent(bot).text).not.toContain('?start=');
       });
 
-      it('aktif + pembatasan rank + rank vip: link tampil', async () => {
+      it.each(['gold', 'platinum'])('rank minimum gold + rank %s: link tampil', async (rank) => {
         await setFlag('referral', true);
-        await setFlag('referral_rank_restriction', true);
-        await db.query("UPDATE users SET `rank` = 'vip' WHERE telegram_id = ?", [U]);
+        await setMinRank('gold');
+        await db.query('UPDATE users SET `rank` = ? WHERE telegram_id = ?', [rank, U]);
         const bot = buildBot();
         await profileCmd(bot);
         expect(lastSent(bot).text).toContain(`?start=${U}`);

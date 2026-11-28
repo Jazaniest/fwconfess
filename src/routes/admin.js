@@ -13,6 +13,7 @@ import { FailureLimiter } from '../utils/rate-limiter.js';
 import { logger, getAlerter } from '../services/logger.js';
 import * as LogRepo from '../repositories/log.repo.js';
 import { formatDate } from '../utils/formatters.js';
+import { getRanksByTier, getReferralMinRank, REFERRAL_MIN_RANK_KEY } from '../utils/referral-link.js';
 
 const router = Router();
 
@@ -197,7 +198,7 @@ router.get('/statistics', async (req, res) => {
 export const WEB_FEATURE_KEYS = [
     'feature_leaderboard_enabled', 'feature_achievements_enabled',
     'feature_superhit_enabled', 'feature_rank_purchase_enabled', 'feature_tagging_enabled',
-    'feature_referral_enabled', 'feature_referral_rank_restriction_enabled', 'feature_watch_ad_enabled',
+    'feature_referral_enabled', 'feature_watch_ad_enabled',
 ];
 export const MAINTENANCE_MESSAGE_MAX = 500;
 
@@ -208,7 +209,9 @@ router.get('/settings', async (req, res) => {
     res.render('settings', {
         nav: activeNav('/admin/settings'),
         title: 'Bot Settings',
-        configs
+        configs,
+        referralRanks: await getRanksByTier(),
+        referralMinRank: getReferralMinRank(),
     });
 });
 
@@ -229,7 +232,16 @@ router.post('/settings', async (req, res) => {
                 features[key] = Boolean(body[key]);
             }
         }
-        logger.info('Pengaturan bot disimpan dari panel web', { source: 'admin', maintenance: Boolean(body.maintenance_mode_enabled), features });
+        // Rank minimum referral: hanya rank yang ada di rank_confession_limits (field tidak dikirim = tidak diubah).
+        let referralMinRank;
+        if (typeof body.referral_min_rank === 'string') {
+            const name = body.referral_min_rank.trim().toLowerCase();
+            if ((await getRanksByTier()).some(r => String(r.rank).toLowerCase() === name)) {
+                await configService.set(REFERRAL_MIN_RANK_KEY, name);
+                referralMinRank = name;
+            }
+        }
+        logger.info('Pengaturan bot disimpan dari panel web', { source: 'admin', maintenance: Boolean(body.maintenance_mode_enabled), features, referralMinRank });
         res.redirect('/admin/settings');
     } catch (error) {
         console.error('Error updating settings:', error);

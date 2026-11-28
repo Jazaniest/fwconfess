@@ -10,7 +10,7 @@ import * as UserRepo from '../repositories/user.repo.js';
 import * as ReferralRepo from '../repositories/referral.repo.js';
 import { Database } from '../commands/database.js';
 import { configService } from '../services/config.service.js';
-import { buildReferralLink, canUseReferral } from '../utils/referral-link.js';
+import { buildReferralLink, canUseReferral, getReferralMinRank } from '../utils/referral-link.js';
 
 const fmtCoins = (n) => Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 });
 
@@ -51,7 +51,7 @@ export function buildReferralPageText({ link, rewards, stats }) {
 
 export const REFERRAL_DISABLED = 'ℹ️ Fitur ajak teman sedang tidak aktif.';
 const NOT_REGISTERED = '❌ Kamu belum terdaftar. Daftar dulu untuk mendapatkan link undangan.';
-const RESTRICTED = '🤝 Ajak Teman\n\nFitur ini khusus pengguna dengan rank di atas Member. ' +
+const restrictedText = (minRank) => `🤝 Ajak Teman\n\nFitur ini khusus pengguna rank ${minRank} ke atas. ` +
   'Upgrade rank dulu untuk mendapatkan link undangan.';
 
 const menuRow = [Markup.button.callback('🏠 Menu Utama', 'back_to_main')];
@@ -65,8 +65,8 @@ export async function showReferralPage(ctx) {
       [Markup.button.callback('📝 Daftar Sekarang', 'btn_register')], menuRow,
     ]));
   }
-  if (!canUseReferral(user.rank)) {
-    return ctx.reply(RESTRICTED, Markup.inlineKeyboard([
+  if (!(await canUseReferral(user.rank))) {
+    return ctx.reply(restrictedText(getReferralMinRank()), Markup.inlineKeyboard([
       [Markup.button.callback('🏆 Upgrade Rank', 'show_rank_menu')], menuRow,
     ]));
   }

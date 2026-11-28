@@ -8,10 +8,11 @@ import startCommand from '../../src/commands/start.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
 import { command, textMessage, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
+import { configService } from '../../src/services/config.service.js';
 
 const U = 111111;
 const REFERRER = 222222;
-const TABLES = ['users', 'referral_payouts', 'user_wallets', 'coin_transactions', 'bot_config'];
+const TABLES = ['users', 'referral_payouts', 'user_wallets', 'coin_transactions', 'bot_config', 'rank_confession_limits'];
 
 const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const userRow = async (id = U) => (await q('SELECT * FROM users WHERE telegram_id = ?', [id]))[0];
@@ -216,8 +217,13 @@ describe('fitur registrasi', () => {
   describe('referral: kode dari /start', () => {
     const start = (bot, payload, userId = U) => sendUpdate(bot, command('start', payload, { userId }));
 
+    // Rank minimum referral bawaan: gold (tingkat = price_idr). Pengundang di test ini gold.
     beforeEach(async () => {
-      await seedUser({ telegram_id: REFERRER, username: 'sponsor' });
+      configService.cache.clear();
+      await db.query(
+        "INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('member', 1, 1, 0), ('silver', 3, 1, 10000), ('gold', 5, 1, 25000), ('diamond', 9, 1, 100000)"
+      );
+      await seedUser({ telegram_id: REFERRER, username: 'sponsor', rank: 'gold' });
     });
 
     it('/start <id> lalu daftar -> users.referrer_id terisi, tidak ada reward saat daftar', async () => {
@@ -251,11 +257,37 @@ describe('fitur registrasi', () => {
       expect((await userRow()).referrer_id).toBeNull();
     });
 
-    it('referrer yang belum terdaftar: referrer_id tetap disimpan (tanpa FK), pendaftaran sukses', async () => {
+    it('referrer yang belum terdaftar: kode diabaikan, pendaftaran tetap sukses', async () => {
       const bot = buildBot();
       await start(bot, '999999');
       await fullRegister(bot);
-      expect((await userRow()).referrer_id).toBe(999999);
+      expect((await userRow()).referrer_id).toBeNull();
+    });
+
+    it('pengundang di bawah rank minimum (link dibuat sendiri): kode diabaikan, pendaftaran sukses', async () => {
+      await db.query("UPDATE users SET `rank` = 'silver' WHERE telegram_id = ?", [REFERRER]);
+      const bot = buildBot();
+      await start(bot, String(REFERRER));
+      await fullRegister(bot);
+      expect((await userRow()).referrer_id).toBeNull();
+      expect(texts(bot).at(-1)).toMatch(/Pendaftaran berhasil/);
+    });
+
+    it('pengundang di atas rank minimum (diamond) tetap tercatat', async () => {
+      await db.query("UPDATE users SET `rank` = 'diamond' WHERE telegram_id = ?", [REFERRER]);
+      const bot = buildBot();
+      await start(bot, String(REFERRER));
+      await fullRegister(bot);
+      expect((await userRow()).referrer_id).toBe(REFERRER);
+    });
+
+    it('rank minimum "member" (semua boleh): pengundang member tercatat', async () => {
+      await configService.set('referral_min_rank', 'member');
+      await db.query("UPDATE users SET `rank` = 'member' WHERE telegram_id = ?", [REFERRER]);
+      const bot = buildBot();
+      await start(bot, String(REFERRER));
+      await fullRegister(bot);
+      expect((await userRow()).referrer_id).toBe(REFERRER);
     });
 
     it('kode dipakai sekali: sesi bersih setelah daftar', async () => {

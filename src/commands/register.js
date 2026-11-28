@@ -2,9 +2,28 @@ import { db } from '../services/db.js'
 import { Markup } from 'telegraf'
 import { privateChatOnly } from '../middleware/private-chat-only.js';
 import { startFlow } from '../utils/flow-state.js';
+import * as UserRepo from '../repositories/user.repo.js';
+import { canUseReferral, getReferralMinRank, ALL_RANKS_ALLOWED } from '../utils/referral-link.js';
 
 const VALID_GENDERS = ['male', 'female', 'other'];
 const MAX_ORIGIN_LENGTH = 100; // = users.origin VARCHAR(100)
+
+/**
+ * Pengundang hanya dicatat bila boleh mengajak (rank minimum referral, utils/referral-link.js): link bisa dibuat
+ * sendiri dari id siapa pun, jadi pemeriksaan tampilan link saja tidak cukup. Rank minimum "member" = semua
+ * boleh, termasuk id yang belum terdaftar (perilaku lama). Gagal membaca DB = kode diabaikan, daftar tetap jalan.
+ */
+async function eligibleReferrer(referrerId) {
+  if (!referrerId) return null;
+  if (getReferralMinRank() === ALL_RANKS_ALLOWED) return referrerId;
+  try {
+    const referrer = await UserRepo.getUserById(referrerId);
+    return referrer && (await canUseReferral(referrer.rank)) ? referrerId : null;
+  } catch (err) {
+    console.error('Gagal memeriksa pengundang referral (kode diabaikan):', err.message);
+    return null;
+  }
+}
 
 
 
@@ -121,7 +140,7 @@ export default function registerCommand(bot) {
 
     try {
       const username = ctx.from.username || null;
-      const referrerId = ctx.session.referrerId || null; // Ambil referrerId dari session
+      const referrerId = await eligibleReferrer(ctx.session.referrerId); // kode dari /start (session)
 
       await db.query(
         'INSERT INTO `users` (`telegram_id`, `username`, `gender`, `origin`, `rank`, `referrer_id`, `registered_at`) VALUES (?, ?, ?, ?, ?, ?, NOW())',
@@ -129,9 +148,7 @@ export default function registerCommand(bot) {
       );
 
       ctx.session.registration.done = true;
-      if (referrerId) {
-        delete ctx.session.referrerId; // Hapus dari session setelah digunakan
-      }
+      delete ctx.session.referrerId; // dipakai sekali (juga bila diabaikan)
 
       // Reward referral SENGAJA tidak diberikan di sini: baru cair saat pembelian rank pertama
       // (src/routes/payment.js triggerReferralReward -> processReferralRewards).

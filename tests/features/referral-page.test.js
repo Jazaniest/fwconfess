@@ -7,7 +7,7 @@ import { command, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
 const U = 111111;
-const TABLES = ['referral_payouts', 'users', 'referral_rewards', 'bot_config'];
+const TABLES = ['referral_payouts', 'users', 'referral_rewards', 'bot_config', 'rank_confession_limits'];
 
 function buildBot() {
   const bot = createTestBot();
@@ -26,7 +26,11 @@ describe('halaman Ajak Teman', () => {
     configService.cache.clear();
     await configService.set('feature_referral_enabled', '1');
     await db.query('INSERT INTO referral_rewards (`level`, `reward_amount`) VALUES (1, 1), (2, 0.5), (3, 0), (4, 0), (5, 0)');
-    await seedUser({ telegram_id: U });
+    await db.query(
+      "INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('member', 1, 1, 0), ('silver', 3, 1, 10000), ('gold', 5, 1, 25000), ('diamond', 9, 1, 100000)"
+    );
+    // Rank minimum bawaan (tanpa baris bot_config) = gold.
+    await seedUser({ telegram_id: U, rank: 'gold' });
   });
   afterAll(async () => {
     vi.restoreAllMocks();
@@ -84,17 +88,31 @@ describe('halaman Ajak Teman', () => {
     expect(buttons(lastSent(bot)).map((b) => b.callback_data)).toContain('btn_register');
   });
 
-  it('pembatasan rank aktif: member diminta upgrade (tanpa link), vip mendapat link', async () => {
-    await configService.set('feature_referral_rank_restriction_enabled', '1');
+  it.each(['member', 'silver'])('rank minimum bawaan gold + rank %s: diminta upgrade (tanpa link)', async (rank) => {
+    await db.query('UPDATE users SET `rank` = ? WHERE telegram_id = ?', [rank, U]);
     const bot = buildBot();
     await open(bot);
-    expect(lastSent(bot).text).toMatch(/Upgrade rank/);
+    expect(lastSent(bot).text).toMatch(/khusus pengguna rank gold ke atas/);
     expect(lastSent(bot).text).not.toContain('?start=');
     expect(buttons(lastSent(bot)).map((b) => b.callback_data)).toContain('show_rank_menu');
+  });
 
-    await db.query("UPDATE users SET `rank` = 'vip' WHERE telegram_id = ?", [U]);
+  it('rank di atas minimum (diamond) tetap mendapat link', async () => {
+    await db.query("UPDATE users SET `rank` = 'diamond' WHERE telegram_id = ?", [U]);
+    const bot = buildBot();
     await open(bot);
     expect(lastSent(bot).text).toContain(`?start=${U}`);
+  });
+
+  it('admin mengganti rank minimum ke silver: silver langsung boleh, member tidak', async () => {
+    await configService.set('referral_min_rank', 'silver');
+    await db.query("UPDATE users SET `rank` = 'silver' WHERE telegram_id = ?", [U]);
+    const bot = buildBot();
+    await open(bot);
+    expect(lastSent(bot).text).toContain(`?start=${U}`);
+    await db.query("UPDATE users SET `rank` = 'member' WHERE telegram_id = ?", [U]);
+    await open(bot);
+    expect(lastSent(bot).text).toMatch(/rank silver ke atas/);
   });
 
   it('di grup ditolak', async () => {

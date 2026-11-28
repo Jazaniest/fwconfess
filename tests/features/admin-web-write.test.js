@@ -14,7 +14,7 @@ import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 const PASSWORD = 'rahasia-banget';
 const HASH = bcrypt.hashSync(PASSWORD, 4);
 const realHash = process.env.ADMIN_PASSWORD_HASH;
-const TABLES = ['users', 'confessions', 'donations', 'bot_config', 'user_bans', 'bot_sessions', 'reports', 'dagetan'];
+const TABLES = ['users', 'confessions', 'donations', 'bot_config', 'user_bans', 'bot_sessions', 'reports', 'dagetan', 'rank_confession_limits'];
 
 const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const csrfOf = (html) => /name="_csrf" value="([^"]+)"/.exec(html)?.[1];
@@ -162,6 +162,33 @@ describe('panel admin web: data & aksi tulis (A5)', () => {
       expect(await cfg('feature_palsu_enabled')).toBeUndefined();
       expect(await cfg('__proto__')).toBeUndefined();
       expect(await cfg('feature_leaderboard_enabled')).toBe('1');
+    });
+
+    describe('rank minimum referral', () => {
+      beforeEach(async () => {
+        await db.query(
+          "INSERT INTO rank_confession_limits (`rank`, max_count, is_active, price_idr) VALUES ('member', 1, 1, 0), ('gold', 5, 1, 25000), ('silver', 3, 1, 10000)"
+        );
+      });
+
+      it('halaman Settings: pilihan rank urut harga, bawaan gold terpilih; saklar lama pembatasan rank hilang', async () => {
+        const html = (await (await loggedIn()).get('/admin/settings')).text;
+        const opts = [...html.matchAll(/<option value="([^"]+)"( selected)?/g)].map((m) => m[1] + (m[2] ? '*' : ''));
+        expect(opts).toEqual(['member', 'silver', 'gold*']);
+        expect(html).not.toContain('feature_referral_rank_restriction_enabled');
+      });
+
+      it('simpan rank minimum: DB + cache; rank tidak dikenal diabaikan', async () => {
+        const agent = await loggedIn();
+        expect((await post(agent, '/admin/settings', { referral_min_rank: 'silver' })).status).toBe(302);
+        expect(await cfg('referral_min_rank')).toBe('silver');
+        expect(configService.get('referral_min_rank')).toBe('silver');
+        await post(agent, '/admin/settings', { referral_min_rank: 'palsu' });
+        expect(await cfg('referral_min_rank')).toBe('silver');
+        // field tidak dikirim (form lama) = tidak diubah
+        await post(agent, '/admin/settings', {});
+        expect(await cfg('referral_min_rank')).toBe('silver');
+      });
     });
 
     it('halaman Settings menampilkan semua saklar walau belum ada barisnya di bot_config', async () => {

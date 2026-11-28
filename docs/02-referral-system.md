@@ -42,6 +42,14 @@ Tabel ini berfungsi sebagai log audit untuk setiap transaksi reward referral yan
 2.  **Deteksi Kode:** Saat pengguna baru menekan link tersebut, bot di `src/commands/start.js` akan mendeteksi `startPayload` (ID Telegram) dan menyimpannya sementara di `ctx.session.referrerId`.
 3.  **Proses Registrasi:** Saat pengguna menyelesaikan pendaftaran di `src/commands/register.js`, `referrer_id` dari session akan disimpan ke dalam profil pengguna baru di database.
 
+### Siapa yang boleh mengajak (rank minimum)
+
+- Hanya pengguna dengan rank **setingkat atau di atas rank minimum** yang mendapat link (di `/profile` dan halaman `/ajakteman`). Rank minimum disimpan di `bot_config.referral_min_rank`; bawaan `gold` bila belum diatur.
+- **Tingkat rank = harga Rupiah** (`rank_confession_limits.price_idr`), urutan yang sama dengan menu Upgrade Rank. Rank yang lebih mahal dari rank minimum (mis. platinum, diamond, rank buatan admin) tetap boleh; harga sama dengan rank minimum juga boleh. Konsekuensinya: mengubah harga rank ikut mengubah siapa yang boleh mengajak.
+- Nilai `member` = semua rank boleh. Rank minimum yang tidak ada di daftar rank = tidak ada yang boleh (panel admin menampilkan peringatan).
+- Saat pendaftaran, kode dari pengundang yang tidak memenuhi syarat (atau belum terdaftar) diabaikan: link bisa dibuat sendiri dari id siapa pun, jadi menyembunyikan link saja tidak cukup. Upline tingkat 2-5 tidak diperiksa ulang saat reward dibayar.
+- Kode: `src/utils/referral-link.js` (`isRankAtLeast`, `canUseReferral`).
+
 ### Distribusi Reward
 
 Logika utama berada di `src/services/referral.service.js`.
@@ -66,6 +74,7 @@ Fitur referral dapat dikelola sepenuhnya melalui panel admin (`/admin`).
 - **Lokasi Kode:** `src/handlers/admin/admin-settings.js` (UI) dan `src/commands/admin.js` (logika).
 - **Fitur yang Tersedia:**
     - **Mengaktifkan/Menonaktifkan:** Mengubah flag `feature_referral_enabled` di `bot_config`.
+    - **Rank Minimum:** tombol "🎖 Ubah Rank Minimum" (bot) atau pilihan "Referral: Rank Minimum" di halaman Settings web. Menggantikan saklar lama `feature_referral_rank_restriction_enabled` (dulu: semua selain member).
     - **Ubah Reward Publik:** Mengubah nilai `reward_amount` di tabel `referral_rewards` untuk level 1-5.
     - **Ubah Reward Co-founder:** Mengubah nilai `referral_cofounder_reward` di `bot_config`.
     - **Kelola Co-founder:** Menambah atau menghapus status co-founder (flag `is_cofounder`) dari seorang pengguna berdasarkan ID Telegram.
