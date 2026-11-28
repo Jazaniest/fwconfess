@@ -36,7 +36,7 @@ const refreshKeyboard = () =>
   Markup.inlineKeyboard([[Markup.button.callback('🔄 Refresh', 'leaderboard_refresh')]]).reply_markup;
 
 export default function leaderboardCommand(bot) {
-  bot.command('leaderboard', async (ctx) => {
+  const sendLeaderboard = async (ctx) => {
     if (!configService.isFeatureEnabled('leaderboard')) {
       return ctx.reply('ℹ️ Fitur papan peringkat sedang tidak aktif saat ini.');
     }
@@ -49,6 +49,18 @@ export default function leaderboardCommand(bot) {
       console.error('❌ Error fetching leaderboard:', error);
       await ctx.reply('❌ Terjadi kesalahan saat memuat papan peringkat.');
     }
+  };
+
+  bot.command('leaderboard', sendLeaderboard);
+
+  // Tombol "🏅 Peringkat" di menu utama. Menu lama (dibuka sebelum fitur dimatikan) bisa masih menampilkannya.
+  bot.action('btn_leaderboard', async (ctx) => {
+    if (!configService.isFeatureEnabled('leaderboard')) {
+      await ctx.answerCbQuery('ℹ️ Fitur papan peringkat sedang tidak aktif.', { show_alert: true });
+      return;
+    }
+    await ctx.answerCbQuery();
+    await sendLeaderboard(ctx);
   });
 
   bot.action('leaderboard_refresh', async (ctx) => {

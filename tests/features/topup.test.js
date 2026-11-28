@@ -86,6 +86,16 @@ describe('saldo & top up', () => {
       expect(bot.callsTo('sendMessage')[0].payload.text).toMatch(/chat pribadi/);
     });
 
+    it('tombol menu "Saldo Koin" (btn_saldo) = /saldo, dengan jalan kembali ke menu utama', async () => {
+      await EconomyRepo.addCoins(USER, 2, 'test', 'seed');
+      const bot = createTestBot();
+      economyCommand(bot);
+      await sendUpdate(bot, callbackQuery('btn_saldo'));
+      const m = bot.callsTo('sendMessage')[0].payload;
+      expect(m.text).toMatch(/2 koin/);
+      expect(m.reply_markup.inline_keyboard.flat().map((b) => b.callback_data)).toEqual(['topup', 'back_to_main']);
+    });
+
     it('saldo_back mengedit pesan kembali ke saldo', async () => {
       const bot = createTestBot();
       economyCommand(bot);

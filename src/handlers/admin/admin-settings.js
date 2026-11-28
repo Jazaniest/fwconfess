@@ -469,7 +469,9 @@ export async function handleAdminReferralSettings(ctx) {
 export async function handleAdminReferralToggle(ctx) {
   const current = await Database.getConfig('feature_referral_enabled', '0');
   const newValue = current === '1' ? '0' : '1';
-  await Database.setConfig('feature_referral_enabled', newValue);
+  // Lewat configService: menulis DB dan cache sekaligus (Database.setConfig hanya DB, sehingga profil dan menu
+  // yang membaca cache baru berubah setelah restart).
+  await configService.set('feature_referral_enabled', newValue);
   await ctx.answerCbQuery(`Fitur referral ${newValue === '1' ? 'diaktifkan' : 'dinonaktifkan'}`);
   await handleAdminReferralSettings(ctx); // Refresh menu
 }

@@ -6,6 +6,7 @@ import * as UserRepo from '../repositories/user.repo.js';
 import * as AchievementRepo from '../repositories/achievement.repo.js';
 import { configService } from '../services/config.service.js';
 import { escLegacyMd as mdEscape, inBoldLegacyMd } from '../utils/formatters.js';
+import { buildReferralLink, canUseReferral } from '../utils/referral-link.js';
 
 import { isEditingOrigin, setEditingOrigin, clearOriginEdit, startFlow } from '../utils/flow-state.js';
 
@@ -73,16 +74,17 @@ export async function showProfile(ctx, isEdit = false) {
     `• Origin   : ${privacy.hide_origin ? '🙈 Tersembunyi' : '👁 Terlihat'}`;
 
   // --- Logika Referral ---
-  if (configService.isFeatureEnabled('referral_enabled')) {
-    const isRestrictionEnabled = configService.isFeatureEnabled('referral_rank_restriction_enabled');
-    // Nama rank di DB huruf kecil ('member'); bandingkan tanpa peduli huruf besar/kecil.
-    const isMember = String(userProfile.rank || 'member').toLowerCase() === 'member';
-    const canRefer = !isRestrictionEnabled || !isMember;
+  // isFeatureEnabled menambah awalan/akhiran sendiri: 'referral' -> feature_referral_enabled (kunci yang ditulis
+  // panel admin). Dulu 'referral_enabled' -> feature_referral_enabled_enabled: bagian ini tidak pernah tampil.
+  if (configService.isFeatureEnabled('referral')) {
+    const canRefer = canUseReferral(userProfile.rank);
 
     profileText += `\n\n🤝 *Referral*:\n`;
     if (canRefer) {
-      const referralLink = `https://t.me/${botUsername}?start=${userId}`;
-      profileText += `Ajak teman menggunakan link ini dan dapatkan hadiah!\n${referralLink}`;
+      // Username bot biasanya berisi "_": wajib di-escape di Markdown gaya lama, kalau tidak seluruh pesan ditolak.
+      const referralLink = mdEscape(buildReferralLink(botUsername, userId));
+      profileText += `Ajak teman menggunakan link ini dan dapatkan hadiah!\n${referralLink}\n` +
+        `Cara kerja & hadiahnya: /ajakteman`;
     } else {
       profileText += `Upgrade rank kamu dari *Member* untuk bisa menggunakan fitur referral!`;
     }

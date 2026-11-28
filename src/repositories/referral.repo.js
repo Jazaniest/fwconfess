@@ -11,6 +11,20 @@ export async function hasReferralPayout(newUserId) {
 }
 
 /**
+ * Ringkasan untuk halaman "Ajak Teman": jumlah user yang mendaftar lewat link `userId`, dan total koin
+ * referral yang pernah diterima `userId` (semua level + bonus co-founder).
+ * @returns {Promise<{invited: number, earned: number}>}
+ */
+export async function getReferralStats(userId) {
+  const [[row]] = await db.query(
+    'SELECT (SELECT COUNT(*) FROM `users` WHERE `referrer_id` = ?) AS invited, ' +
+      '(SELECT COALESCE(SUM(`reward_amount`), 0) FROM `referral_payouts` WHERE `recipient_id` = ?) AS earned',
+    [userId, userId]
+  );
+  return { invited: Number(row.invited), earned: Number(row.earned) };
+}
+
+/**
  * Bayar SEMUA reward referral untuk satu user baru dalam satu transaksi: kredit koin + catat
  * `referral_payouts` per penerima. Semua atau tidak sama sekali: gagal di tengah rantai -> rollback,
  * tidak ada koin yang masuk dan pemicu berikutnya bisa mencoba lagi.

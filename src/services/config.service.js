@@ -4,6 +4,17 @@ class ConfigService {
     constructor() {
         this.cache = new Map();
         this.isInitialized = false;
+        this.listeners = new Set();
+    }
+
+    /**
+     * Dengarkan perubahan lewat set() (panel admin bot & web). Listener dipanggil setelah DB + cache
+     * diperbarui; error di listener tidak menggagalkan set().
+     * @returns {() => void} fungsi untuk berhenti mendengarkan
+     */
+    onChange(listener) {
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
     }
 
     async init() {
@@ -38,6 +49,13 @@ class ConfigService {
         );
         this.cache.set(key, value);
         console.log(`🔧 Konfigurasi diperbarui: ${key} -> ${value}`);
+        for (const listener of this.listeners) {
+            try {
+                listener(key, value);
+            } catch (err) {
+                console.warn(`⚠️ Listener konfigurasi gagal untuk ${key}:`, err.message);
+            }
+        }
     }
 }
 

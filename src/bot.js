@@ -22,6 +22,8 @@ import searchCommand from './commands/search.js';
 import economyCommand from './commands/economy.js';
 import rankCommand from './commands/rank.js';
 import watchAdCommand from './commands/watchAd.js';
+import referralCommand from './commands/referral.js';
+import { ALL_BOT_COMMANDS, isMenuConfigKey, syncBotCommands } from './services/feature-menu.js';
 import { flowGuard, isEditingOrigin } from './utils/flow-state.js';
 import { serializeUpdatesPerUser } from './utils/update-queue.js';
 import { enableTrace } from './utils/trace.js';
@@ -78,6 +80,7 @@ export function setupBot(bot, { sessionStore = createTelegrafSessionStore() } = 
   economyCommand(bot);
   rankCommand(bot);
   watchAdCommand(bot);
+  referralCommand(bot);
 
   // Handler teks global. Urutan prioritas (hanya SATU alur yang pernah aktif per user, lihat utils/flow-state.js):
   //  1. chat anonim aktif (teks adalah milik lawan bicara; tidak boleh bocor ke origin/menfess publik)
@@ -123,16 +126,11 @@ export const SESSION_CLEANUP_CRON = '*/30 * * * *';
 export const RATE_LIMIT_CLEANUP_CRON = '30 3 * * *'; // harian 03:30 (zona waktu server)
 export const LOG_CLEANUP_CRON = '45 3 * * *'; // harian 03:45 (zona waktu server)
 
-export const BOT_COMMANDS = [
-  { command: 'start', description: 'Mulai bot' },
-  { command: 'menfess', description: 'Kirim menfess' },
-  { command: 'profile', description: 'Lihat profil' },
-  { command: 'daget', description: 'Lihat & buat daget' },
-  { command: 'leaderboard', description: 'Lihat Papan Peringkat Mingguan' },
-  { command: 'rank', description: 'Pusat Peningkatan Rank' },
-  { command: 'donasi', description: 'Support bot dengan donasi' },
-  { command: 'tontoniklan', description: 'Dapatkan menfess gratis' },
-];
+/** Semua perintah publik. Yang didaftarkan ke Telegram hanya yang fiturnya aktif (services/feature-menu.js). */
+export const BOT_COMMANDS = ALL_BOT_COMMANDS.map(({ command, description }) => ({ command, description }));
+/** Jeda sebelum daftar perintah Telegram disinkronkan setelah saklar berubah (form web mengubah banyak saklar sekaligus). */
+export const COMMAND_SYNC_DELAY_MS = 1000;
+let stopCommandSync = null;
 
 /**
  * Rakit bot, atur daftar perintah, dan jadwalkan job. Tidak menjalankan polling/webhook dan tidak
@@ -158,13 +156,22 @@ export async function startBot({ bot: injected } = {}) {
   setupBot(bot);
 
   // Daftar perintah & tombol menu hanya kosmetik: Telegram sedang gagal tidak boleh menggagalkan startup bot.
+  // Hanya perintah fitur yang aktif; diperbarui lagi setiap saklar fitur diubah dari panel admin (bot atau web).
+  await syncBotCommands(bot.telegram);
   try {
-    await bot.telegram.setMyCommands(BOT_COMMANDS);
     // Opsi Telegraf bernama `menuButton` (bukan `menu_button`): nama salah membuat tombol menu tidak pernah diatur.
     await bot.telegram.setChatMenuButton({ menuButton: { type: 'commands' } });
   } catch (err) {
-    console.warn('⚠️ Gagal mengatur daftar perintah/menu bot (diabaikan):', err.message);
+    console.warn('⚠️ Gagal mengatur tombol menu bot (diabaikan):', err.message);
   }
+  let commandSyncTimer = null;
+  stopCommandSync?.(); // startBot dipanggil ulang (test): pendengar lama dilepas
+  stopCommandSync = configService.onChange((key) => {
+    if (!isMenuConfigKey(key)) return;
+    clearTimeout(commandSyncTimer);
+    commandSyncTimer = setTimeout(() => syncBotCommands(bot.telegram), COMMAND_SYNC_DELAY_MS);
+    commandSyncTimer.unref?.();
+  });
 
   // Jadwalkan reset mingguan (Senin 00:01 menurut zona waktu server)
   schedule.scheduleJob(WEEKLY_RESET_CRON, () => {

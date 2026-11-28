@@ -3,6 +3,7 @@ import adminPanel from './admin.js';
 import { checkMembership, showJoinRequirement, buildJoinRequirement } from '../middleware/membership.js';
 import { showMainMenu, showMyConfessions } from '../handlers/start.handler.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
+import { readMenuFlags, buildHelpChatText, buildHelpCommandsText } from '../services/feature-menu.js';
 
 // --- Teks Bantuan & Kebijakan ---
 const LEGAL_TEXTS = {
@@ -40,8 +41,7 @@ const LEGAL_TEXTS = {
 
     help_main: 'ℹ️ *Bantuan FWB Confess Bot*\n\nPilih salah satu topik di bawah ini untuk melihat detailnya.',
     help_menfess: '📝 *Cara Mengirim Menfess*\n\n1. Klik "📣 Kirim Menfess" di menu utama.\n2. Tulis dan kirim confession kamu langsung di chat ini.\n3. Kamu bisa menyertakan hingga 3 tagar (contoh: `#curhat`).',
-    help_chat: '💬 *Fitur Chat & Interaksi*\n\n• *Hit Me*: Memulai obrolan anonim dengan pembuat menfess.\n• *Super Hit*: Gunakan koin untuk melewati antrian "Hit Me".\n• *Show Me*: Meminta untuk melihat profil pembuat menfess (butuh persetujuan).\n• *Reveal*: Membuka identitas saat sesi chat berlangsung (butuh persetujuan kedua pihak).',
-    help_commands: '🤖 *Daftar Perintah*\n\n• `/start` - Menampilkan menu utama.\n• `/menfess` - Memulai proses pengiriman menfess.\n• `/profile` - Melihat profil, rank, dan statistik.\n• `/leaderboard` - Menampilkan papan peringkat.\n• `/rank` - Melihat dan membeli rank.\n• `/cancel` - Membatalkan proses pengiriman menfess.'
+    // help_chat & help_commands dirakit saat diminta (mengikuti saklar fitur): services/feature-menu.js
 };
 
 // --- Keyboard Bantuan ---
@@ -57,6 +57,13 @@ const KEYBOARDS = {
         [Markup.button.callback('⬅️ Kembali ke Bantuan', 'btn_help')]
     ])
 };
+
+/** Teks topik bantuan; Fitur Chat & Daftar Perintah hanya menyebut fitur yang sedang aktif. */
+async function helpText(key) {
+  if (key === 'help_chat') return buildHelpChatText(await readMenuFlags());
+  if (key === 'help_commands') return buildHelpCommandsText(await readMenuFlags());
+  return LEGAL_TEXTS[key];
+}
 
 export default function startCommand(bot) {
   const adminSystem = adminPanel(bot, process.env.TARGET_CHANNEL_ID);
@@ -132,7 +139,7 @@ export default function startCommand(bot) {
           // Kunci LEGAL_TEXTS: privacy & rules tanpa awalan; help_menfess/help_chat/help_commands memakai nama aksi penuh
           const key = action === 'help_privacy' ? 'privacy' : action === 'help_rules' ? 'rules' : action;
           await ctx.answerCbQuery();
-          await ctx.editMessageText(LEGAL_TEXTS[key], {
+          await ctx.editMessageText(await helpText(key), {
               parse_mode: 'Markdown',
               reply_markup: KEYBOARDS.back_to_help.reply_markup
           });

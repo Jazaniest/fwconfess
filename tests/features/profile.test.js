@@ -7,6 +7,7 @@ import { configService } from '../../src/services/config.service.js';
 import * as UserRepo from '../../src/repositories/user.repo.js';
 import { formatConfessionMessage } from '../../src/utils/formatters.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
+import { renderLegacyMarkdown } from '../helpers/telegram-markdown.js';
 import { command, textMessage, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
@@ -20,7 +21,10 @@ const TABLES = [
 
 const q = async (sql, params = []) => (await db.query(sql, params))[0];
 const userRow = async (id = U) => (await q('SELECT * FROM users WHERE telegram_id = ?', [id]))[0];
-const FLAGS = ['referral_enabled', 'referral_rank_restriction_enabled'];
+// Nama saklar persis seperti yang ditulis panel admin (bot & web): feature_referral_enabled,
+// feature_referral_rank_restriction_enabled. Dulu test ini menulis feature_referral_enabled_enabled (ikut salah
+// seperti kodenya), sehingga link referral tidak pernah tampil di produksi tanpa ketahuan.
+const FLAGS = ['referral', 'referral_rank_restriction'];
 const setFlag = (name, on) => configService.set(`feature_${name}_enabled`, on ? '1' : '0');
 
 function buildBot(opts = {}) {
@@ -162,15 +166,25 @@ describe('fitur profil + privasi', () => {
       });
 
       it('aktif tanpa pembatasan rank: link referral berisi user id', async () => {
-        await setFlag('referral_enabled', true);
+        await setFlag('referral', true);
         const bot = buildBot();
         await profileCmd(bot);
-        expect(lastSent(bot).text).toContain(`https://t.me/test_bot?start=${U}`);
+        // Username bot berisi "_": tanpa escape Telegram menolak pesan ("Can't find end of the entity").
+        expect(renderLegacyMarkdown(lastSent(bot).text)).toContain(`https://t.me/test_bot?start=${U}`);
+      });
+
+      it('saklar dari panel admin (feature_referral_enabled) langsung berlaku tanpa restart', async () => {
+        const bot = buildBot();
+        await profileCmd(bot);
+        expect(lastSent(bot).text).not.toMatch(/Referral/);
+        await configService.set('feature_referral_enabled', '1');
+        await profileCmd(bot);
+        expect(lastSent(bot).text).toMatch(/Referral/);
       });
 
       it('aktif + pembatasan rank + rank member: diminta upgrade, tanpa link', async () => {
-        await setFlag('referral_enabled', true);
-        await setFlag('referral_rank_restriction_enabled', true);
+        await setFlag('referral', true);
+        await setFlag('referral_rank_restriction', true);
         const bot = buildBot();
         await profileCmd(bot);
         expect(lastSent(bot).text).toMatch(/Upgrade rank kamu/);
@@ -178,8 +192,8 @@ describe('fitur profil + privasi', () => {
       });
 
       it('aktif + pembatasan rank + rank vip: link tampil', async () => {
-        await setFlag('referral_enabled', true);
-        await setFlag('referral_rank_restriction_enabled', true);
+        await setFlag('referral', true);
+        await setFlag('referral_rank_restriction', true);
         await db.query("UPDATE users SET `rank` = 'vip' WHERE telegram_id = ?", [U]);
         const bot = buildBot();
         await profileCmd(bot);

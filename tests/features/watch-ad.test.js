@@ -8,7 +8,7 @@ import { createAdWebhookRouter } from '../../src/routes/adWebhook.js';
 import * as AdRepo from '../../src/repositories/ad.repo.js';
 import { configService } from '../../src/services/config.service.js';
 import { createTestBot, sendUpdate } from '../helpers/bot.js';
-import { command } from '../helpers/updates.js';
+import { command, callbackQuery } from '../helpers/updates.js';
 import { resetDb, closeDb, db, seedUser } from '../helpers/db.js';
 
 const U = 111111;
@@ -106,6 +106,19 @@ describe('fitur tonton iklan', () => {
       expect(lastSent(bot).text).toMatch(/kesalahan konfigurasi/);
       expect(await tokens()).toHaveLength(0);
       expect(bot.errors).toHaveLength(0);
+    });
+
+    it('tombol menu "Menfess Gratis" (btn_watch_ad) = /tontoniklan; fitur nonaktif: alert, tanpa token', async () => {
+      const bot = makeBot();
+      await sendUpdate(bot, callbackQuery('btn_watch_ad'));
+      expect(await tokens()).toHaveLength(1);
+      expect(lastSent(bot).reply_markup.inline_keyboard[0][0].url).toContain('token=');
+      await setCfg('feature_watch_ad_enabled', '0');
+      bot.resetCalls();
+      await sendUpdate(bot, callbackQuery('btn_watch_ad'));
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+      expect(bot.callsTo('answerCallbackQuery')[0].payload.show_alert).toBe(true);
+      expect(await tokens()).toHaveLength(1);
     });
 
     it('fitur nonaktif: pesan "tidak tersedia", tanpa token', async () => {

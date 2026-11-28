@@ -27,7 +27,7 @@ function buildAdUrl(base, token) {
 }
 
 export default function watchAdCommand(bot) {
-  bot.command('tontoniklan', privateChatOnly('Fitur ini hanya tersedia di chat pribadi.'), async (ctx) => {
+  const sendWatchAdLink = async (ctx) => {
     const userId = ctx.from.id;
 
     try {
@@ -77,5 +77,17 @@ export default function watchAdCommand(bot) {
       console.error(`❌ Error pada /tontoniklan untuk user ${userId}:`, error);
       return ctx.reply('Terjadi kesalahan. Silakan coba lagi nanti.');
     }
+  };
+
+  bot.command('tontoniklan', privateChatOnly('Fitur ini hanya tersedia di chat pribadi.'), sendWatchAdLink);
+
+  // Tombol "🎬 Menfess Gratis" di menu utama.
+  bot.action('btn_watch_ad', privateChatOnly('Fitur ini hanya tersedia di chat pribadi.'), async (ctx) => {
+    if (!configService.isFeatureEnabled('watch_ad')) {
+      await ctx.answerCbQuery('Fitur tonton iklan sedang tidak tersedia saat ini.', { show_alert: true });
+      return;
+    }
+    await ctx.answerCbQuery();
+    await sendWatchAdLink(ctx);
   });
 }

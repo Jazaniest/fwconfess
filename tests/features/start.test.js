@@ -62,7 +62,23 @@ describe('fitur /start & menu', () => {
       await start(bot);
       const [m] = bot.callsTo('sendMessage');
       expect(m.payload.text).toMatch(/Halo Tester/);
-      expect(cbData(m)).toEqual(['btn_confess', 'btn_profile', 'btn_view', 'btn_daget', 'btn_donasi', 'btn_help']);
+      expect(cbData(m)).toEqual(['btn_confess', 'btn_profile', 'btn_view', 'btn_daget', 'btn_donasi', 'btn_saldo', 'btn_help']);
+    });
+
+    it('tombol fitur opsional mengikuti saklar dari panel admin, tanpa restart', async () => {
+      const bot = buildBot();
+      await start(bot);
+      const before = cbData(bot.callsTo('sendMessage')[0]);
+      for (const cb of ['btn_leaderboard', 'btn_referral', 'btn_watch_ad']) expect(before).not.toContain(cb);
+
+      for (const k of ['feature_leaderboard_enabled', 'feature_referral_enabled', 'feature_watch_ad_enabled']) {
+        await configService.set(k, '1');
+      }
+      bot.resetCalls();
+      await start(bot);
+      const after = cbData(bot.callsTo('sendMessage')[0]);
+      for (const cb of ['btn_leaderboard', 'btn_referral', 'btn_watch_ad']) expect(after).toContain(cb);
+      expect(after.at(-1)).toBe('btn_help');
     });
 
     it('tombol Upgrade Rank hanya muncul bila rank_system_enabled = 1', async () => {
@@ -260,6 +276,16 @@ describe('fitur /start & menu', () => {
         expect(e.text.length).toBeGreaterThan(20);
         expect(e.reply_markup.inline_keyboard[0][0].callback_data).toBe('btn_help');
       }
+    });
+
+    it('bantuan Daftar Perintah hanya menyebut perintah fitur yang aktif', async () => {
+      const bot = buildBot();
+      await click(bot, 'help_commands');
+      expect(bot.callsTo('editMessageText')[0].payload.text).not.toContain('/ajakteman');
+      await configService.set('feature_referral_enabled', '1');
+      bot.resetCalls();
+      await click(bot, 'help_commands');
+      expect(bot.callsTo('editMessageText')[0].payload.text).toContain('/ajakteman');
     });
 
     it('/rules dan /privacy menjawab teks', async () => {

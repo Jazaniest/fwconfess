@@ -114,6 +114,17 @@ describe('fitur leaderboard', () => {
       expect(lastSent(bot).text).toMatch(/tidak aktif/);
     });
 
+    it('tombol menu "Peringkat" (btn_leaderboard) = /leaderboard; fitur nonaktif: alert, tanpa pesan', async () => {
+      const bot = buildBot();
+      await sendUpdate(bot, callbackQuery('btn_leaderboard'));
+      expect(lastSent(bot).text).toMatch(/Papan Peringkat Mingguan/);
+      await setBoard(false);
+      bot.resetCalls();
+      await sendUpdate(bot, callbackQuery('btn_leaderboard'));
+      expect(bot.callsTo('sendMessage')).toHaveLength(0);
+      expect(bot.callsTo('answerCallbackQuery')[0].payload.show_alert).toBe(true);
+    });
+
     it('belum ada data: dua bagian "Belum ada data" (tanpa Top Donatur)', async () => {
       const bot = buildBot();
       await sendUpdate(bot, command('leaderboard'));

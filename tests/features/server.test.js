@@ -6,10 +6,11 @@ import schedule from 'node-schedule';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { createApp, isAllowedOrigin } from '../../src/app.js';
 import { loginLimiter } from '../../src/routes/admin.js';
-import { startBot, BOT_COMMANDS, WEEKLY_RESET_CRON, SESSION_CLEANUP_CRON, RATE_LIMIT_CLEANUP_CRON, LOG_CLEANUP_CRON } from '../../src/bot.js';
+import { startBot, BOT_COMMANDS, COMMAND_SYNC_DELAY_MS, WEEKLY_RESET_CRON, SESSION_CLEANUP_CRON, RATE_LIMIT_CLEANUP_CRON, LOG_CLEANUP_CRON } from '../../src/bot.js';
 import { FailureLimiter } from '../../src/utils/rate-limiter.js';
 import { createGracefulShutdown } from '../../src/utils/shutdown.js';
 import { createTestBot } from '../helpers/bot.js';
+import { configService } from '../../src/services/config.service.js';
 import { resetDb, closeDb, db } from '../helpers/db.js';
 
 const SECRET = process.env.TRAKTEER_WEBHOOK_SECRET;
@@ -288,16 +289,19 @@ describe('bootstrap: startBot', () => {
     vi.restoreAllMocks();
   });
 
-  it('mendaftarkan 8 perintah, tombol menu, dan menjadwalkan reset mingguan Senin 00:01 + pembersihan sesi', async () => {
+  it('mendaftarkan perintah fitur aktif, tombol menu, dan menjadwalkan reset mingguan Senin 00:01 + pembersihan sesi', async () => {
     const jobs = [];
     vi.spyOn(schedule, 'scheduleJob').mockImplementation((rule, fn) => { jobs.push({ rule, fn }); return {}; });
+    await resetDb(['bot_config']);
+    configService.cache.clear();
     const bot = createTestBot({ session: false });
     const result = await startBot({ bot });
     expect(result).toBe(bot);
 
+    // Semua saklar mati: perintah fitur opsional (rank, leaderboard, ajakteman, tontoniklan) tidak didaftarkan.
     const cmds = bot.callsTo('setMyCommands')[0].payload.commands;
-    expect(cmds.map((c) => c.command)).toEqual(['start', 'menfess', 'profile', 'daget', 'leaderboard', 'rank', 'donasi', 'tontoniklan']);
-    expect(cmds).toEqual(BOT_COMMANDS);
+    expect(cmds.map((c) => c.command)).toEqual(['start', 'menfess', 'profile', 'saldo', 'daget', 'donasi']);
+    for (const c of cmds) expect(BOT_COMMANDS).toContainEqual(c);
     expect(bot.callsTo('setChatMenuButton')[0].payload.menu_button).toEqual({ type: 'commands' });
     // reset mingguan + sesi kedaluwarsa + pangkas rate limit + retensi log aktivitas
     expect(jobs.map((j) => j.rule)).toEqual([WEEKLY_RESET_CRON, SESSION_CLEANUP_CRON, RATE_LIMIT_CLEANUP_CRON, LOG_CLEANUP_CRON]);
@@ -322,7 +326,27 @@ describe('bootstrap: startBot', () => {
     vi.spyOn(schedule, 'scheduleJob').mockImplementation(() => ({}));
     const bot = createTestBot({ session: false, responses: { setMyCommands: () => { throw new Error('Too Many Requests'); } } });
     await expect(startBot({ bot })).resolves.toBe(bot);
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/Gagal mengatur daftar perintah/), expect.any(String));
+    expect(bot.callsTo('setChatMenuButton')).toHaveLength(1); // langkah berikutnya tetap jalan
+  });
+
+  it('saklar fitur diubah dari panel admin: daftar perintah Telegram ikut diperbarui tanpa restart', async () => {
+    vi.spyOn(schedule, 'scheduleJob').mockImplementation(() => ({}));
+    await resetDb(['bot_config']);
+    configService.cache.clear();
+    const bot = createTestBot({ session: false });
+    await startBot({ bot });
+    bot.resetCalls();
+    // Form web mengubah beberapa saklar sekaligus: cukup satu sinkronisasi.
+    await configService.set('feature_leaderboard_enabled', '1');
+    await configService.set('feature_referral_enabled', '1');
+    await configService.set('maintenance_mode_enabled', '0');
+    await new Promise((r) => setTimeout(r, COMMAND_SYNC_DELAY_MS + 300));
+    const calls = bot.callsTo('setMyCommands');
+    expect(calls).toHaveLength(1);
+    const names = calls[0].payload.commands.map((c) => c.command);
+    expect(names).toContain('leaderboard');
+    expect(names).toContain('ajakteman');
+    expect(names).not.toContain('tontoniklan');
   });
 
   it('tanpa BOT_TOKEN dan tanpa bot injeksi: melempar Error (tidak memanggil process.exit)', async () => {

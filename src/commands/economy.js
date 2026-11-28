@@ -3,24 +3,30 @@ import * as EconomyRepo from '../repositories/economy.repo.js';
 import { privateChatOnly } from '../middleware/private-chat-only.js';
 import { COIN_PACKAGES, TRAKTEER_UNIT_IDR, buildTopupMessage } from '../utils/coin-packages.js';
 
+const walletText = (balance) =>
+  `💰 *Saldoku*\n\nSaldo koin kamu saat ini adalah: *${balance} koin*.\n\n` +
+  'Koin dipakai untuk Super Hit dan membeli rank. Isi lewat Top Up, atau dapatkan dari Ajak Teman bila fiturnya aktif.';
+
+const walletKeyboard = () => Markup.inlineKeyboard([
+  [Markup.button.callback('➕ Top Up Koin', 'topup')],
+  [Markup.button.callback('🏠 Menu Utama', 'back_to_main')],
+]).reply_markup;
+
 export default function economyCommand(bot) {
-  bot.command('saldo', privateChatOnly(), async (ctx) => {
+  // /saldo dan tombol "🪙 Saldo Koin" di menu utama.
+  const saldoHandler = async (ctx) => {
     try {
       const wallet = await EconomyRepo.getWallet(ctx.from.id);
-      await ctx.reply(
-        `💰 *Saldoku*\n\nSaldo koin kamu saat ini adalah: *${wallet.balance} koin*.\n\n` +
-        `Gunakan koin untuk fitur-fitur spesial di masa depan!`,
-        {
-          parse_mode: 'Markdown',
-          reply_markup: Markup.inlineKeyboard([
-            [Markup.button.callback('➕ Top Up Koin', 'topup')]
-          ]).reply_markup
-        }
-      );
+      await ctx.reply(walletText(wallet.balance), { parse_mode: 'Markdown', reply_markup: walletKeyboard() });
     } catch (error) {
       console.error('❌ Gagal mengambil saldo:', error);
       await ctx.reply('❌ Terjadi kesalahan saat memeriksa saldo.');
     }
+  };
+  bot.command('saldo', privateChatOnly(), saldoHandler);
+  bot.action('btn_saldo', privateChatOnly(), async (ctx) => {
+    await ctx.answerCbQuery();
+    await saldoHandler(ctx);
   });
 
   const topupHandler = async (ctx) => {
@@ -62,15 +68,6 @@ export default function economyCommand(bot) {
   bot.action('saldo_back', privateChatOnly(), async (ctx) => {
       await ctx.answerCbQuery();
       const wallet = await EconomyRepo.getWallet(ctx.from.id);
-      await ctx.editMessageText(
-        `💰 *Saldoku*\n\nSaldo koin kamu saat ini adalah: *${wallet.balance} koin*.\n\n` +
-        `Gunakan koin untuk fitur-fitur spesial di masa depan!`,
-        {
-          parse_mode: 'Markdown',
-          reply_markup: Markup.inlineKeyboard([
-            [Markup.button.callback('➕ Top Up Koin', 'topup')]
-          ]).reply_markup
-        }
-      );
+      await ctx.editMessageText(walletText(wallet.balance), { parse_mode: 'Markdown', reply_markup: walletKeyboard() });
   });
 }
